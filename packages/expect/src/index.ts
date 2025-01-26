@@ -30,11 +30,16 @@ import {
   INTERNAL_MATCHER_FLAG,
   addCustomEqualityTesters,
   getCustomEqualityTesters,
-  getMatchers,
   getState,
   setMatchers,
   setState,
 } from './jestMatchersObject';
+import {
+  type ProxySchema,
+  type ProxySchemaResolver,
+  createProxyFromSchema,
+  resolveMatcher,
+} from './matcherResolvers';
 import matchers from './matchers';
 import spyMatchers from './spyMatchers';
 import toThrowMatchers, {
@@ -104,53 +109,29 @@ export const expect: Expect = (actual: any, ...rest: Array<any>) => {
     throw new Error('Expect takes at most one argument.');
   }
 
-  const allMatchers = getMatchers();
-  const expectation: any = {
-    not: {},
-    rejects: {not: {}},
-    resolves: {not: {}},
-  };
-
   const err = new JestAssertionError();
 
-  for (const name of Object.keys(allMatchers)) {
-    const matcher = allMatchers[name];
+  const matcherHandler: ProxySchemaResolver = (_, name, basePropChain) => {
+    const matcher = resolveMatcher(name);
     const promiseMatcher = getPromiseMatcher(name, matcher) || matcher;
-    expectation[name] = makeThrowingMatcher(matcher, false, '', actual);
-    expectation.not[name] = makeThrowingMatcher(matcher, true, '', actual);
+    const isNot = basePropChain.endsWith('not');
+    if (basePropChain.includes('resolves')) {
+      return makeResolveMatcher(name, promiseMatcher, isNot, actual, err);
+    }
+    if (basePropChain.includes('rejects')) {
+      return makeRejectMatcher(name, promiseMatcher, isNot, actual, err);
+    }
+    return makeThrowingMatcher(matcher, isNot, '', actual);
+  };
 
-    expectation.resolves[name] = makeResolveMatcher(
-      name,
-      promiseMatcher,
-      false,
-      actual,
-      err,
-    );
-    expectation.resolves.not[name] = makeResolveMatcher(
-      name,
-      promiseMatcher,
-      true,
-      actual,
-      err,
-    );
+  const expectation: ProxySchema = {
+    default: matcherHandler,
+    not: matcherHandler,
+    rejects: {default: matcherHandler, not: matcherHandler},
+    resolves: {default: matcherHandler, not: matcherHandler},
+  };
 
-    expectation.rejects[name] = makeRejectMatcher(
-      name,
-      promiseMatcher,
-      false,
-      actual,
-      err,
-    );
-    expectation.rejects.not[name] = makeRejectMatcher(
-      name,
-      promiseMatcher,
-      true,
-      actual,
-      err,
-    );
-  }
-
-  return expectation;
+  return createProxyFromSchema(expectation);
 };
 
 const getMessage = (message?: () => string) =>

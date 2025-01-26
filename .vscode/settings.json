@@ -10,5 +10,10 @@
   "jest.jestCommandLine": "yarn jest",
   "typescript.format.insertSpaceAfterOpeningAndBeforeClosingNonemptyBraces": false,
   "typescript.format.semicolons": "insert",
-  "typescript.tsdk": "node_modules/typescript/lib"
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "jest.runMode": {
+    "type": "on-demand",
+    "coverage": false,
+    "deferred": false
+  }
 }
