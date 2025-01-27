@@ -38,7 +38,9 @@ import {
   type ProxySchema,
   type ProxySchemaResolver,
   createProxyFromSchema,
-  resolveMatcher,
+  resolveActiveMatcherForClass,
+  resolveAllMatchersForClass,
+  resolveFallbackMatcherForClass,
 } from './matcherResolvers';
 import matchers from './matchers';
 import spyMatchers from './spyMatchers';
@@ -112,7 +114,10 @@ export const expect: Expect = (actual: any, ...rest: Array<any>) => {
   const err = new JestAssertionError();
 
   const matcherHandler: ProxySchemaResolver = (_, name, basePropChain) => {
-    const matcher = resolveMatcher(name);
+    const matcher = resolveActiveMatcherForClass(name, actual.constructor);
+    if (!matcher) {
+      throw new Error(`Matcher ${name} not found`);
+    }
     const promiseMatcher = getPromiseMatcher(name, matcher) || matcher;
     const isNot = basePropChain.endsWith('not');
     if (basePropChain.includes('resolves')) {
@@ -121,7 +126,7 @@ export const expect: Expect = (actual: any, ...rest: Array<any>) => {
     if (basePropChain.includes('rejects')) {
       return makeRejectMatcher(name, promiseMatcher, isNot, actual, err);
     }
-    return makeThrowingMatcher(matcher, isNot, '', actual);
+    return makeThrowingMatcher(matcher, isNot, '', actual, undefined, name);
   };
 
   const expectation: ProxySchema = {
@@ -170,10 +175,14 @@ const makeResolveMatcher =
 
     return actual.then(
       result =>
-        makeThrowingMatcher(matcher, isNot, 'resolves', result, innerErr).apply(
-          null,
-          args,
-        ),
+        makeThrowingMatcher(
+          matcher,
+          isNot,
+          'resolves',
+          result,
+          innerErr,
+          matcherName,
+        ).apply(null, args),
       error => {
         outerErr.message =
           `${matcherUtils.matcherHint(
@@ -238,10 +247,14 @@ const makeRejectMatcher =
         throw outerErr;
       },
       error =>
-        makeThrowingMatcher(matcher, isNot, 'rejects', error, innerErr).apply(
-          null,
-          args,
-        ),
+        makeThrowingMatcher(
+          matcher,
+          isNot,
+          'rejects',
+          error,
+          innerErr,
+          matcherName,
+        ).apply(null, args),
     );
   };
 
@@ -250,7 +263,8 @@ const makeThrowingMatcher = (
   isNot: boolean,
   promise: string,
   actual: any,
-  err?: JestAssertionError,
+  err: JestAssertionError | undefined,
+  matcherName: string,
 ): ThrowingMatcherFn =>
   function throwingMatcher(...args): any {
     let throws = true;
@@ -261,6 +275,10 @@ const makeThrowingMatcher = (
     };
 
     const matcherUtilsThing: MatcherUtils = {
+      baseMatcher: resolveFallbackMatcherForClass(
+        matcherName,
+        actual.constructor,
+      ),
       customTesters: getCustomEqualityTesters(),
       // When throws is disabled, the matcher will not throw errors during test
       // execution but instead add them to the global matcher state. If a
@@ -367,8 +385,10 @@ const makeThrowingMatcher = (
     }
   };
 
-expect.extend = (matchers: MatchersObject) =>
-  setMatchers(matchers, false, expect);
+expect.extend = (
+  matchers: MatchersObject,
+  classConstructor?: new (...args: Array<any>) => any,
+) => setMatchers(matchers, false, expect, classConstructor);
 
 expect.addEqualityTesters = customTesters =>
   addCustomEqualityTesters(customTesters);
@@ -435,6 +455,7 @@ expect.assertions = assertions;
 expect.hasAssertions = hasAssertions;
 expect.getState = getState;
 expect.setState = setState;
+expect.getMatchers = resolveAllMatchersForClass;
 expect.extractExpectedAssertionsErrors = extractExpectedAssertionsErrors;
 
 export default expect;

@@ -10,6 +10,7 @@ import type {Tester} from '@jest/expect-utils';
 import {getType} from 'jest-get-type';
 import {AsymmetricMatcher} from './asymmetricMatchers';
 import type {
+  ClassMatchersObject,
   Expect,
   MatcherState,
   MatchersObject,
@@ -34,7 +35,9 @@ if (!Object.prototype.hasOwnProperty.call(globalThis, JEST_MATCHERS_OBJECT)) {
   };
   Object.defineProperty(globalThis, JEST_MATCHERS_OBJECT, {
     value: {
+      classMatchers: Object.create(null),
       customEqualityTesters: [],
+      fallBackMatchers: {},
       matchers: Object.create(null),
       state: defaultState,
     },
@@ -53,10 +56,36 @@ export const setState = <State extends MatcherState = MatcherState>(
 export const getMatchers = (): MatchersObject =>
   (globalThis as any)[JEST_MATCHERS_OBJECT].matchers;
 
+export const getFallbackMatchers = (): MatchersObject =>
+  (globalThis as any)[JEST_MATCHERS_OBJECT].fallBackMatchers || {};
+
+export const getClassMatchers = (): ClassMatchersObject =>
+  (globalThis as any)[JEST_MATCHERS_OBJECT].classMatchers || {};
+
+const addClassMatchers = (
+  classConstructor: new (...args: Array<any>) => any,
+  matchers: MatchersObject,
+): void => {
+  const className = classConstructor.name;
+  const jestMatchersObject = (globalThis as any)[JEST_MATCHERS_OBJECT];
+  jestMatchersObject.classMatchers = jestMatchersObject.classMatchers || {};
+  const classMatchers = jestMatchersObject.classMatchers;
+
+  if (!classMatchers[className]) {
+    classMatchers[className] = {
+      classConstructor,
+      matchers: Object.create(null),
+    };
+  }
+
+  Object.assign(classMatchers[className].matchers, matchers);
+};
+
 export const setMatchers = (
   matchers: MatchersObject,
   isInternal: boolean,
   expect: Expect,
+  classConstructor?: new (...args: Array<any>) => any,
 ): void => {
   for (const key of Object.keys(matchers)) {
     const matcher = matchers[key];
@@ -67,6 +96,16 @@ export const setMatchers = (
           matcher,
         )}"`,
       );
+    }
+
+    if (!classConstructor) {
+      const jestMatchersObject = (globalThis as any)[JEST_MATCHERS_OBJECT];
+      jestMatchersObject.fallBackMatchers =
+        jestMatchersObject.fallBackMatchers || {};
+      if (jestMatchersObject.matchers[key]) {
+        jestMatchersObject.fallBackMatchers[key] =
+          jestMatchersObject.matchers[key];
+      }
     }
 
     Object.defineProperty(matcher, INTERNAL_MATCHER_FLAG, {
@@ -123,7 +162,23 @@ export const setMatchers = (
     }
   }
 
-  Object.assign((globalThis as any)[JEST_MATCHERS_OBJECT].matchers, matchers);
+  if (classConstructor) {
+    addClassMatchers(classConstructor, matchers);
+  } else {
+    Object.assign((globalThis as any)[JEST_MATCHERS_OBJECT].matchers, matchers);
+  }
+};
+
+export const resetMatchers = ({
+  matchers,
+  classMatchers,
+}: {
+  matchers: MatchersObject;
+  classMatchers: ClassMatchersObject;
+}): void => {
+  (globalThis as any)[JEST_MATCHERS_OBJECT].matchers = matchers;
+  (globalThis as any)[JEST_MATCHERS_OBJECT].classMatchers = classMatchers;
+  (globalThis as any)[JEST_MATCHERS_OBJECT].fallBackMatchers = {};
 };
 
 export const getCustomEqualityTesters = (): Array<Tester> =>

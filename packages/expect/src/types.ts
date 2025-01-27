@@ -44,6 +44,13 @@ export type MatchersObject = {
   [name: string]: RawMatcherFn;
 };
 
+export type ClassMatchersObject = {
+  [name: string]: {
+    matchers: MatchersObject;
+    classConstructor: new (...args: Array<any>) => any;
+  };
+};
+
 export type ThrowingMatcherFn = (actual: any) => void;
 export type PromiseMatcherFn = (actual: any) => Promise<void>;
 
@@ -51,6 +58,7 @@ export interface MatcherUtils {
   customTesters: Array<Tester>;
   dontThrow(): void;
   equals: EqualsFunction;
+  baseMatcher?: RawMatcherFn;
   utils: typeof jestMatcherUtils & {
     iterableEquality: Tester;
     subsetEquality: Tester;
@@ -92,9 +100,15 @@ export type ExpectedAssertionsErrors = Array<{
 export interface BaseExpect {
   assertions(numberOfAssertions: number): void;
   addEqualityTesters(testers: Array<Tester>): void;
-  extend(matchers: MatchersObject): void;
+  extend(
+    matchers: MatchersObject,
+    classConstructor?: new (...args: Array<any>) => any,
+  ): void;
   extractExpectedAssertionsErrors(): ExpectedAssertionsErrors;
   getState(): MatcherState;
+  getMatchers(
+    classConstructor?: new (...args: Array<any>) => any,
+  ): MatchersObject;
   hasAssertions(): void;
   setState(state: Partial<MatcherState>): void;
 }
