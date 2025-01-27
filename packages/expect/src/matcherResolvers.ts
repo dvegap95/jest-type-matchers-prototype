@@ -3,7 +3,7 @@ import {
   getFallbackMatchers,
   getMatchers,
 } from './jestMatchersObject';
-import type {MatchersObject, RawMatcherFn} from './types';
+import type {MatcherContext, MatchersObject, RawMatcherFn} from './types';
 
 export type ProxySchemaResolver = (
   target: object,
@@ -81,11 +81,10 @@ export const resolveAllMatchersForClass = (
   return matchers;
 };
 
-export const resolveMatcherHierarchyForClass = (
+export function* resolveMatcherHierarchyForClass(
   name: string,
   classConstructor?: new (...args: Array<any>) => any,
-): Array<RawMatcherFn> => {
-  const matchers: Array<RawMatcherFn> = [];
+): Generator<RawMatcherFn, void, unknown> {
   const fallbackMatcher = getFallbackMatchers()[name];
   const firstMatcher = getMatchers()[name];
   let currentClass = classConstructor;
@@ -95,32 +94,56 @@ export const resolveMatcherHierarchyForClass = (
     if (classMatchers) {
       const classMatcher = classMatchers.matchers[name];
       if (classMatcher) {
-        matchers.push(classMatcher);
+        yield classMatcher;
       }
     }
     currentClass = Object.getPrototypeOf(currentClass);
   }
   if (firstMatcher) {
-    matchers.push(firstMatcher);
+    yield firstMatcher;
   }
   if (fallbackMatcher) {
-    matchers.push(fallbackMatcher);
+    yield fallbackMatcher;
   }
-  return matchers;
-};
+}
 
 export const resolveActiveMatcherForClass = (
   name: string,
   classConstructor?: new (...args: Array<any>) => any,
 ): RawMatcherFn | undefined => {
   const matchers = resolveMatcherHierarchyForClass(name, classConstructor);
-  return matchers.at(0);
+  return matchers.next().value || undefined;
 };
 
-export const resolveFallbackMatcherForClass = (
-  name: string,
+export const resolveEncapsulatedFallbackMatcherForClass = (
+  matcherName: string,
   classConstructor?: new (...args: Array<any>) => any,
+  parentMatcherIndex = 0,
+  matchersArray: Array<RawMatcherFn> = [
+    ...resolveMatcherHierarchyForClass(matcherName, classConstructor),
+  ],
 ): RawMatcherFn | undefined => {
-  const matchers = resolveMatcherHierarchyForClass(name, classConstructor);
-  return matchers.at(1);
+  const baseMatcher = matchersArray[++parentMatcherIndex];
+  if (!baseMatcher) {
+    return undefined;
+  }
+  return function (
+    this: MatcherContext & {parentMatcherIndex: number},
+    ...args: Parameters<RawMatcherFn>
+  ): ReturnType<RawMatcherFn> {
+    const index = this.parentMatcherIndex
+      ? this.parentMatcherIndex + 1
+      : parentMatcherIndex;
+    const context = {
+      ...this,
+      baseMatcher: resolveEncapsulatedFallbackMatcherForClass(
+        matcherName,
+        classConstructor,
+        index,
+        matchersArray,
+      ),
+      parentMatcherIndex: index,
+    };
+    return baseMatcher?.call(context, ...args);
+  } as RawMatcherFn;
 };

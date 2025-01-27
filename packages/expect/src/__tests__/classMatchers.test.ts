@@ -1,6 +1,11 @@
 import jestExpect from '../';
 import {resetMatchers} from '../jestMatchersObject';
-import type {MatchersObject} from '../types';
+import type {
+  MatcherContext,
+  MatcherUtils,
+  MatchersObject,
+  RawMatcherFn,
+} from '../types';
 
 class A {
   foo = 'bar';
@@ -161,41 +166,115 @@ describe('class matchers', () => {
       // And: a toHaveNum assertion over the parent class passes for a non-integer
       jestExpect(new B(123.5)).toHaveNum(123.5);
     });
+
+    it('should use a non-class matcher as a base matcher if no parent has an analog matcher', () => {
+      // Given: a custom toBeMultipleOf matcher for C that uses the raw toBeMultipleOf matcher
+      const matchersC: MatchersObject = {
+        toBeMultipleOf(actual: C, expected: number) {
+          const {baseMatcher} = this;
+          return baseMatcher!.call(this, actual.num, expected);
+        },
+      };
+      const toBeMultipleOfCSpy = jest.spyOn(matchersC, 'toBeMultipleOf');
+      jestExpect.extend(matchersC, C);
+
+      const c = new C(123);
+      // When: a toBeMultipleOf assertion is made over C
+      jestExpect(c).toBeMultipleOf(3);
+      // Then: the custom matcher for C is called with the correct arguments
+      jestExpect(toBeMultipleOfCSpy).toHaveBeenCalledWith(c, 3);
+      // And: the raw matcher is called with the correct arguments
+      jestExpect(rawMatchers.toBeMultipleOf).toHaveBeenCalledWith(123, 3);
+    });
+
+    it('should keep a falback matcher for non-class overrides', () => {
+      const rawMatchers: MatchersObject = {
+        toHaveColor(actual: any, expected: string) {
+          return this.baseMatcher!.call(this, actual, expected);
+        },
+      };
+      const toHaveColor2Spy = jest.spyOn(rawMatchers, 'toHaveColor');
+      jestExpect.extend(rawMatchers);
+      jestExpect(1).toHaveColor('red');
+      jestExpect(toHaveColor2Spy).toHaveBeenCalledWith(1, 'red');
+      jestExpect(rawMatchers.toHaveColor).toHaveBeenCalledWith(1, 'red');
+    });
   });
 
-  it('should use a non-class matcher as a base matcher if no parent has an analog matcher', () => {
-    // Given: a custom toBeMultipleOf matcher for C that uses the raw toBeMultipleOf matcher
-    const matchersC: MatchersObject = {
-      toBeMultipleOf(actual: C, expected: number) {
-        const {baseMatcher} = this;
-        return baseMatcher!.call(this, actual.num, expected);
-      },
+  const fallbackResult = {
+    message: () => 'End of the chain',
+    pass: true,
+  };
+
+  function callBaseMatcherOnce(
+    this: MatcherContext,
+    ...args: Parameters<RawMatcherFn>
+  ) {
+    return this.baseMatcher?.(this, ...args) || fallbackResult;
+  }
+
+  function callBaseMatcherTwice(
+    this: MatcherContext,
+    ...args: Parameters<RawMatcherFn>
+  ) {
+    this.baseMatcher?.(this, ...args);
+    return this.baseMatcher?.(this, ...args) || fallbackResult;
+  }
+
+  const extendMatcherObjectWithSpy = (
+    name: string,
+    handler: RawMatcherFn,
+    classConstructor?: new (...args: Array<any>) => any,
+  ) => {
+    const matchers = {
+      [name]: handler,
     };
-    const toBeMultipleOfCSpy = jest.spyOn(matchersC, 'toBeMultipleOf');
-    jestExpect.extend(matchersC, C);
+    const spy = jest.spyOn(matchers, name);
+    jestExpect.extend(matchers, classConstructor);
+    return spy;
+  };
 
-    const c = new C(123);
-    // When: a toBeMultipleOf assertion is made over C
-    jestExpect(c).toBeMultipleOf(3);
-    // Then: the custom matcher for C is called with the correct arguments
-    jestExpect(toBeMultipleOfCSpy).toHaveBeenCalledWith(c, 3);
-    // And: the raw matcher is called with the correct arguments
-    jestExpect(rawMatchers.toBeMultipleOf).toHaveBeenCalledWith(123, 3);
+  it('should allow nesting base matchers in more that one level of depth after reaching the actual non-class matcher', () => {
+    // Given: a matcher extended all the way down to the class hierarchy and 2 levels further
+    // And: all the levels of depth calling their respective base matchers once
+    const matcherName = 'toHaveChainMatcher';
+    const handler = callBaseMatcherOnce;
+    const spyRaw2 = extendMatcherObjectWithSpy(matcherName, handler);
+    const spyRaw = extendMatcherObjectWithSpy(matcherName, handler); // raw overrides raw 2
+    const spyA = extendMatcherObjectWithSpy(matcherName, handler, A);
+    const spyB = extendMatcherObjectWithSpy(matcherName, handler, B);
+    const spyC = extendMatcherObjectWithSpy(matcherName, handler, C);
+
+    // When the head matcher of the chain is called
+    jestExpect(new C()).toHaveChainMatcher();
+
+    // Then: all the matchers should have been called only once
+    jestExpect(spyC).toHaveBeenCalledTimes(1);
+    jestExpect(spyB).toHaveBeenCalledTimes(1);
+    jestExpect(spyA).toHaveBeenCalledTimes(1);
+    jestExpect(spyRaw).toHaveBeenCalledTimes(1);
+    jestExpect(spyRaw2).toHaveBeenCalledTimes(1);
   });
 
-  it('should keep a falback matcher for non-class overrides', () => {
-    const rawMatchers: MatchersObject = {
-      toHaveColor(actual: any, expected: string) {
-        return this.baseMatcher!.call(this, actual, expected);
-      },
-    };
-    const toHaveColor2Spy = jest.spyOn(rawMatchers, 'toHaveColor');
-    jestExpect.extend(rawMatchers);
-    jestExpect(1).toHaveColor('red');
-    jestExpect(toHaveColor2Spy).toHaveBeenCalledWith(1, 'red');
-    jestExpect(rawMatchers.toHaveColor).toHaveBeenCalledWith(1, 'red');
-  });
+  it('sould call nested levels of base matchers without mixing them', () => {
+    // Given: a matcher extended all the way down to the class hierarchy and 2 levels further
+    // And: all the levels of depth calling their respective base matchers twice recursively
+    const matcherName = 'toHaveChainMatcher';
+    const handler = callBaseMatcherTwice;
+    const spyRaw2 = extendMatcherObjectWithSpy(matcherName, handler);
+    const spyRaw = extendMatcherObjectWithSpy(matcherName, handler); // raw overrides (shifts) raw 2
+    const spyA = extendMatcherObjectWithSpy(matcherName, handler, A); // class matchers don't override raw
+    const spyB = extendMatcherObjectWithSpy(matcherName, handler, B); // class matchers don't override themselves
+    const spyC = extendMatcherObjectWithSpy(matcherName, handler, C); // class matchers don't override raw
 
-  // TODO: support use of base matchers in the base matchers (infinite chain and undefined at the end)
-  // TODO: linting
+    // When: the head matcher of the chain is called
+    jestExpect(new C()).toHaveChainMatcher();
+
+    // Then: all the matchers should have been called on powers of 2 given the recursive calls
+    jestExpect(spyC).toHaveBeenCalledTimes(1);
+    jestExpect(spyB).toHaveBeenCalledTimes(2);
+    jestExpect(spyA).toHaveBeenCalledTimes(4);
+    jestExpect(spyRaw).toHaveBeenCalledTimes(8);
+    jestExpect(spyRaw2).toHaveBeenCalledTimes(16);
+  });
 });

@@ -40,7 +40,7 @@ import {
   createProxyFromSchema,
   resolveActiveMatcherForClass,
   resolveAllMatchersForClass,
-  resolveFallbackMatcherForClass,
+  resolveEncapsulatedFallbackMatcherForClass,
 } from './matcherResolvers';
 import matchers from './matchers';
 import spyMatchers from './spyMatchers';
@@ -275,7 +275,7 @@ const makeThrowingMatcher = (
     };
 
     const matcherUtilsThing: MatcherUtils = {
-      baseMatcher: resolveFallbackMatcherForClass(
+      baseMatcher: resolveEncapsulatedFallbackMatcherForClass(
         matcherName,
         actual.constructor,
       ),
