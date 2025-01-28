@@ -85,7 +85,7 @@ export function* resolveMatcherHierarchyForClass(
   name: string,
   classConstructor?: new (...args: Array<any>) => any,
 ): Generator<RawMatcherFn, void, unknown> {
-  const fallbackMatcher = getFallbackMatchers()[name];
+  const fallbackMatchersArray = getFallbackMatchers()[name];
   const firstMatcher = getMatchers()[name];
   let currentClass = classConstructor;
   const allClassMatchers = getClassMatchers();
@@ -102,8 +102,10 @@ export function* resolveMatcherHierarchyForClass(
   if (firstMatcher) {
     yield firstMatcher;
   }
-  if (fallbackMatcher) {
-    yield fallbackMatcher;
+  if (fallbackMatchersArray) {
+    for (const matcher of fallbackMatchersArray) {
+      yield matcher;
+    }
   }
 }
 

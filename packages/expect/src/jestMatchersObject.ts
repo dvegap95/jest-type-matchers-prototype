@@ -12,6 +12,7 @@ import {AsymmetricMatcher} from './asymmetricMatchers';
 import type {
   ClassMatchersObject,
   Expect,
+  FallbackMatchers,
   MatcherState,
   MatchersObject,
   SyncExpectationResult,
@@ -56,7 +57,7 @@ export const setState = <State extends MatcherState = MatcherState>(
 export const getMatchers = (): MatchersObject =>
   (globalThis as any)[JEST_MATCHERS_OBJECT].matchers;
 
-export const getFallbackMatchers = (): MatchersObject =>
+export const getFallbackMatchers = (): FallbackMatchers =>
   (globalThis as any)[JEST_MATCHERS_OBJECT].fallBackMatchers || {};
 
 export const getClassMatchers = (): ClassMatchersObject =>
@@ -103,8 +104,12 @@ export const setMatchers = (
       jestMatchersObject.fallBackMatchers =
         jestMatchersObject.fallBackMatchers || {};
       if (jestMatchersObject.matchers[key]) {
-        jestMatchersObject.fallBackMatchers[key] =
-          jestMatchersObject.matchers[key];
+        if (!jestMatchersObject.fallBackMatchers[key]) {
+          jestMatchersObject.fallBackMatchers[key] = [];
+        }
+        jestMatchersObject.fallBackMatchers[key].unshift(
+          jestMatchersObject.matchers[key],
+        );
       }
     }
 

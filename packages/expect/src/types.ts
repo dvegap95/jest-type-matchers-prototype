@@ -51,6 +51,10 @@ export type ClassMatchersObject = {
   };
 };
 
+export type FallbackMatchers = {
+  [name: string]: Array<RawMatcherFn>;
+};
+
 export type ThrowingMatcherFn = (actual: any) => void;
 export type PromiseMatcherFn = (actual: any) => Promise<void>;
 

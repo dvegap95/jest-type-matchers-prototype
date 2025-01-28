@@ -277,4 +277,28 @@ describe('class matchers', () => {
     jestExpect(spyRaw).toHaveBeenCalledTimes(8);
     jestExpect(spyRaw2).toHaveBeenCalledTimes(16);
   });
+
+  it('should allow more than 2 levels of base matchers depth for non-class matchers', () => {
+    // Given: a matcher is extended 10 levels deep
+    // And: each handler calls it's base matcher once
+    const reverseMatcherSpies = Array.from({length: 10}, () =>
+      extendMatcherObjectWithSpy('toHaveChainMatcher', callBaseMatcherOnce),
+    );
+    const matcherSpies = reverseMatcherSpies.reverse();
+
+    // When: the matcher is called
+    jestExpect(1).toHaveChainMatcher();
+
+    // Then: all the matchers should have been called only once
+    jestExpect(matcherSpies[0]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[1]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[2]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[3]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[4]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[5]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[6]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[7]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[8]).toHaveBeenCalledTimes(1);
+    jestExpect(matcherSpies[9]).toHaveBeenCalledTimes(1);
+  });
 });
