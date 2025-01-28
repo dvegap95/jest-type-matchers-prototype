@@ -114,7 +114,7 @@ export const expect: Expect = (actual: any, ...rest: Array<any>) => {
   const err = new JestAssertionError();
 
   const matcherHandler: ProxySchemaResolver = (_, name, basePropChain) => {
-    const matcher = resolveActiveMatcherForClass(name, actual.constructor);
+    const matcher = resolveActiveMatcherForClass(name, actual?.constructor);
     if (!matcher) {
       throw new Error(`Matcher ${name} not found`);
     }
@@ -277,16 +277,18 @@ const makeThrowingMatcher = (
     const matcherUtilsThing: MatcherUtils = {
       baseMatcher: resolveEncapsulatedFallbackMatcherForClass(
         matcherName,
-        actual.constructor,
+        actual?.constructor,
       ),
       customTesters: getCustomEqualityTesters(),
       // When throws is disabled, the matcher will not throw errors during test
       // execution but instead add them to the global matcher state. If a
       // matcher throws, test execution is normally stopped immediately. The
-      // snapshot matcher uses it because we want to log all snapshot
+      // snapshot matcher uses it because we want to log all snapshot failures in a test.
       // failures in a test.
       dontThrow: () => (throws = false),
       equals,
+      matchers: resolveAllMatchersForClass(actual?.constructor),
+      rawMatchers: resolveAllMatchersForClass(undefined),
       utils,
     };
 

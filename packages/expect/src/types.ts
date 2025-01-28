@@ -63,6 +63,8 @@ export interface MatcherUtils {
   dontThrow(): void;
   equals: EqualsFunction;
   baseMatcher?: RawMatcherFn;
+  matchers: Matchers<void, unknown>;
+  rawMatchers: Matchers<void, unknown>;
   utils: typeof jestMatcherUtils & {
     iterableEquality: Tester;
     subsetEquality: Tester;
@@ -112,7 +114,7 @@ export interface BaseExpect {
   getState(): MatcherState;
   getMatchers(
     classConstructor?: new (...args: Array<any>) => any,
-  ): MatchersObject;
+  ): Matchers<void, unknown>;
   hasAssertions(): void;
   setState(state: Partial<MatcherState>): void;
 }

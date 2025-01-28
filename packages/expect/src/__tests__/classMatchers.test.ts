@@ -1,11 +1,6 @@
 import jestExpect from '../';
-import {resetMatchers} from '../jestMatchersObject';
-import type {
-  MatcherContext,
-  MatcherUtils,
-  MatchersObject,
-  RawMatcherFn,
-} from '../types';
+import {getMatchers, resetMatchers} from '../jestMatchersObject';
+import type {MatcherContext, MatchersObject, RawMatcherFn} from '../types';
 
 class A {
   foo = 'bar';
@@ -30,7 +25,7 @@ class C extends B {
   }
 }
 
-const defaultMatchers = jestExpect.getMatchers();
+const defaultMatchers = getMatchers();
 
 declare module '../types' {
   interface Matchers<R> {
@@ -39,6 +34,9 @@ declare module '../types' {
     toHaveColor: (expected: string) => R;
     toBeMultipleOf: (expected: number) => R;
     toHaveChainMatcher: () => R;
+    testAccessToRawMatchers: () => R;
+    testAccessToClassMatchers: () => R;
+    testMatcher: (actual: any) => R;
   }
 }
 
@@ -300,5 +298,83 @@ describe('class matchers', () => {
     jestExpect(matcherSpies[7]).toHaveBeenCalledTimes(1);
     jestExpect(matcherSpies[8]).toHaveBeenCalledTimes(1);
     jestExpect(matcherSpies[9]).toHaveBeenCalledTimes(1);
+  });
+
+  describe('access to active matchers', () => {
+    let spyRaw: jest.Mock;
+    let spyA: jest.Mock;
+
+    beforeEach(() => {
+      const rawMatchers: MatchersObject = {
+        testMatcher(_: any) {
+          return {
+            message: () => 'test matcher',
+            pass: true,
+          };
+        },
+      };
+      const matchersA: MatchersObject = {
+        testAccessToClassMatchers(actual: any) {
+          this.matchers.testMatcher(actual);
+          return {
+            message: () => 'accessed class matchers',
+            pass: true,
+          };
+        },
+        testAccessToRawMatchers(actual: any) {
+          this.rawMatchers.testMatcher(actual);
+          return {
+            message: () => 'accessed raw matchers',
+            pass: true,
+          };
+        },
+        testMatcher(_: any) {
+          return {
+            message: () => 'test matcher',
+            pass: true,
+          };
+        },
+      };
+      spyRaw = jest.spyOn(rawMatchers, 'testMatcher') as jest.Mock;
+      spyA = jest.spyOn(matchersA, 'testMatcher') as jest.Mock;
+
+      jestExpect.extend(matchersA, A);
+      jestExpect.extend(rawMatchers);
+    });
+
+    it('should provide access to matchers within the matchers context', () => {
+      const a = new A();
+      jestExpect(a).testAccessToRawMatchers();
+
+      jestExpect(spyRaw).toHaveBeenCalledWith(a);
+      jestExpect(spyA).not.toHaveBeenCalled();
+    });
+
+    it('should provide access to raw matchers within the matchers context', () => {
+      const a = new A();
+      jestExpect(a).testAccessToClassMatchers();
+
+      jestExpect(spyA).toHaveBeenCalledWith(a);
+      jestExpect(spyRaw).not.toHaveBeenCalled();
+    });
+
+    it('should provide access to raw matchers from expect', () => {
+      jestExpect.getMatchers().testMatcher('test');
+
+      expect(spyRaw).toHaveBeenCalledWith('test');
+      expect(spyA).not.toHaveBeenCalled();
+    });
+
+    it('should provide access to class matchers from expect', () => {
+      const a = new A();
+      jestExpect.getMatchers(A).testMatcher(a);
+
+      expect(spyA).toHaveBeenCalledWith(a);
+      expect(spyRaw).not.toHaveBeenCalled();
+      expect(jestExpect.getMatchers(A).toHaveFoo).toBeDefined();
+      expect(jestExpect.getMatchers(A).toHaveNum).toBeDefined();
+      expect(jestExpect.getMatchers(A).toBeTruthy).toBeDefined();
+      expect(jestExpect.getMatchers(A).toBe).toBeDefined();
+    });
   });
 });

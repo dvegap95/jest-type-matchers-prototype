@@ -3,7 +3,7 @@ import {
   getFallbackMatchers,
   getMatchers,
 } from './jestMatchersObject';
-import type {MatcherContext, MatchersObject, RawMatcherFn} from './types';
+import type {MatcherContext, Matchers, RawMatcherFn} from './types';
 
 export type ProxySchemaResolver = (
   target: object,
@@ -64,21 +64,15 @@ export function resolveActiveMatcher(
 
 export const resolveAllMatchersForClass = (
   classConstructor?: new (...args: Array<any>) => any,
-): MatchersObject => {
-  const matchers = {...getMatchers()};
-  let currentClass = classConstructor;
-  while (currentClass && currentClass !== Function.prototype) {
-    const classMatchers = getClassMatchers()[currentClass.name];
-    if (classMatchers) {
-      for (const key in classMatchers.matchers) {
-        if (!(key in matchers)) {
-          matchers[key] = classMatchers.matchers[key];
-        }
-      }
-    }
-    currentClass = Object.getPrototypeOf(currentClass);
-  }
-  return matchers;
+): Matchers<void, unknown> => {
+  return new Proxy(
+    {},
+    {
+      get(_, prop: string) {
+        return resolveActiveMatcherForClass(prop, classConstructor);
+      },
+    },
+  ) as Matchers<void, unknown>;
 };
 
 export function* resolveMatcherHierarchyForClass(
