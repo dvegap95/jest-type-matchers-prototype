@@ -89,7 +89,7 @@ export const setMatchers = (
   classConstructor?: new (...args: Array<any>) => any,
 ): void => {
   for (const key of Object.keys(matchers)) {
-    const matcher = matchers[key];
+    const matcher = matchers[key as keyof MatchersObject];
 
     if (typeof matcher !== 'function') {
       throw new TypeError(
@@ -128,7 +128,7 @@ export const setMatchers = (
         }
 
         asymmetricMatch(other: unknown) {
-          const {pass} = matcher.call(
+          const {pass} = (matcher as any).call(
             this.getMatcherContext(),
             other,
             ...this.sample,

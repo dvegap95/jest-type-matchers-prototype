@@ -16,55 +16,80 @@ export type SyncExpectationResult = {
   message(): string;
 };
 
+export type ClassConstructor<T = any> = new (...args: Array<any>) => T;
+
+export type OptionalInstanceType<T extends ClassConstructor | undefined> =
+  T extends ClassConstructor<infer U> ? U : undefined;
+
 export type AsyncExpectationResult = Promise<SyncExpectationResult>;
 
 export type ExpectationResult = SyncExpectationResult | AsyncExpectationResult;
 
+export type PublicMatchers<
+  R extends void | Promise<void> = void,
+  T = unknown,
+> = Omit<Matchers<R, T>, '_unusedT'>;
+
 export type MatcherFunctionWithContext<
   Context extends MatcherContext = MatcherContext,
+  Actual = unknown,
   Expected extends
     Array<any> = [] /** TODO should be: extends Array<unknown> = [] */,
-> = (
-  this: Context,
-  actual: unknown,
-  ...expected: Expected
-) => ExpectationResult;
+> = (this: Context, actual: Actual, ...expected: Expected) => ExpectationResult;
 
 export type MatcherFunction<Expected extends Array<unknown> = []> =
   MatcherFunctionWithContext<MatcherContext, Expected>;
 
 // TODO should be replaced with `MatcherFunctionWithContext`
-export type RawMatcherFn<Context extends MatcherContext = MatcherContext> = {
-  (this: Context, actual: any, ...expected: Array<any>): ExpectationResult;
+export type RawMatcherFn<
+  Context extends MatcherContext = MatcherContext,
+  Actual = any,
+  Expected extends Array<any> = Array<any>,
+> = {
+  (this: Context, actual: Actual, ...expected: Expected): ExpectationResult;
   /** @internal */
   [INTERNAL_MATCHER_FLAG]?: boolean;
 };
 
-export type MatchersObject = {
-  [name: string]: RawMatcherFn;
+export type MatchersObject<T = any> = {
+  [name in keyof Partial<PublicMatchers>]: RawMatcherFn<
+    MatcherContext<name>,
+    T,
+    Parameters<PublicMatchers[name]>
+  >;
 };
 
 export type ClassMatchersObject = {
   [name: string]: {
     matchers: MatchersObject;
-    classConstructor: new (...args: Array<any>) => any;
+    classConstructor: ClassConstructor;
   };
 };
 
+export type MatcherFunctionsObject<T = any> = {
+  [name in keyof PublicMatchers]: RawMatcherFn<
+    MatcherContext<T>,
+    T,
+    Parameters<PublicMatchers[name]>
+  >;
+};
+
 export type FallbackMatchers = {
-  [name: string]: Array<RawMatcherFn>;
+  [name in keyof MatchersObject]: Array<RawMatcherFn>;
 };
 
 export type ThrowingMatcherFn = (actual: any) => void;
 export type PromiseMatcherFn = (actual: any) => Promise<void>;
 
-export interface MatcherUtils {
+export interface MatcherUtils<N = any> {
   customTesters: Array<Tester>;
   dontThrow(): void;
   equals: EqualsFunction;
-  baseMatcher?: RawMatcherFn;
-  matchers: Matchers<void, unknown>;
-  rawMatchers: Matchers<void, unknown>;
+  baseMatcher?: N extends keyof MatcherFunctionsObject<any>
+    ? MatcherFunctionsObject<any>[N]
+    : (this: MatcherContext<any>, ...args: Array<any>) => any;
+  matchers: MatcherFunctionsObject<any>;
+  rawMatchers: MatcherFunctionsObject<any>;
   utils: typeof jestMatcherUtils & {
     iterableEquality: Tester;
     subsetEquality: Tester;
@@ -88,7 +113,7 @@ export interface MatcherState {
   testPath?: string;
 }
 
-export type MatcherContext = MatcherUtils & Readonly<MatcherState>;
+export type MatcherContext<N = any> = MatcherUtils<N> & Readonly<MatcherState>;
 
 export type AsymmetricMatcher = {
   asymmetricMatch(other: unknown): boolean;
@@ -106,15 +131,15 @@ export type ExpectedAssertionsErrors = Array<{
 export interface BaseExpect {
   assertions(numberOfAssertions: number): void;
   addEqualityTesters(testers: Array<Tester>): void;
-  extend(
-    matchers: MatchersObject,
-    classConstructor?: new (...args: Array<any>) => any,
+  extend<T extends ClassConstructor | undefined>(
+    matchers: MatchersObject<
+      T extends ClassConstructor ? InstanceType<T> : any
+    >,
+    classConstructor?: T,
   ): void;
   extractExpectedAssertionsErrors(): ExpectedAssertionsErrors;
   getState(): MatcherState;
-  getMatchers(
-    classConstructor?: new (...args: Array<any>) => any,
-  ): Matchers<void, unknown>;
+  getMatchers(classConstructor?: ClassConstructor): MatcherFunctionsObject<any>;
   hasAssertions(): void;
   setState(state: Partial<MatcherState>): void;
 }

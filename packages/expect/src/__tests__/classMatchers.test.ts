@@ -36,14 +36,14 @@ declare module '../types' {
     toHaveChainMatcher: () => R;
     testAccessToRawMatchers: () => R;
     testAccessToClassMatchers: () => R;
-    testMatcher: (actual: any) => R;
+    testMatcher: (expected: any) => R;
   }
 }
 
 const passNum = 1234;
 const passColor = 'red';
 
-const matchersA: MatchersObject = {
+const matchersA: MatchersObject<A> = {
   toHaveFoo: jest.fn((actual: A, expected: string) => {
     return {
       message: () => 'foo is not bar',
@@ -58,7 +58,7 @@ const matchersA: MatchersObject = {
   }),
 };
 
-const matchersB: MatchersObject = {
+const matchersB: MatchersObject<B> = {
   toHaveFoo: jest.fn((actual: B, expected: string) => {
     return {
       message: () => 'foo2 is not bar2',
@@ -67,7 +67,7 @@ const matchersB: MatchersObject = {
   }),
 };
 
-const rawMatchers = {
+const rawMatchers: MatchersObject = {
   toBeMultipleOf: jest.fn((actual: number, expected: number) => {
     return {
       message: () => `number ${actual} is not a multiple of ${expected}`,
@@ -133,8 +133,8 @@ describe('class matchers', () => {
   describe('base matcher utils', () => {
     it('should expose the analog matcher of the parent class in the current matcher definition', () => {
       // Given: a custom toHaveNum matcher for C that extends the base matcher but also checks if the number is an integer
-      const matchersC: MatchersObject = {
-        toHaveNum(actual: C, expected: number) {
+      const matchersC: MatchersObject<C> = {
+        toHaveNum(actual, expected) {
           const {baseMatcher} = this;
           const isInt = actual.num % 1 === 0;
           if (!isInt) {
@@ -167,7 +167,7 @@ describe('class matchers', () => {
 
     it('should use a non-class matcher as a base matcher if no parent has an analog matcher', () => {
       // Given: a custom toBeMultipleOf matcher for C that uses the raw toBeMultipleOf matcher
-      const matchersC: MatchersObject = {
+      const matchersC: MatchersObject<C> = {
         toBeMultipleOf(actual: C, expected: number) {
           const {baseMatcher} = this;
           return baseMatcher!.call(this, actual.num, expected);
@@ -315,14 +315,14 @@ describe('class matchers', () => {
       };
       const matchersA: MatchersObject = {
         testAccessToClassMatchers(actual: any) {
-          this.matchers.testMatcher(actual);
+          this.matchers.testMatcher.call(this, actual, 'test');
           return {
             message: () => 'accessed class matchers',
             pass: true,
           };
         },
         testAccessToRawMatchers(actual: any) {
-          this.rawMatchers.testMatcher(actual);
+          this.rawMatchers.testMatcher.call(this, actual, 'test');
           return {
             message: () => 'accessed raw matchers',
             pass: true,
@@ -346,7 +346,7 @@ describe('class matchers', () => {
       const a = new A();
       jestExpect(a).testAccessToRawMatchers();
 
-      jestExpect(spyRaw).toHaveBeenCalledWith(a);
+      jestExpect(spyRaw).toHaveBeenCalledWith(a, 'test');
       jestExpect(spyA).not.toHaveBeenCalled();
     });
 
@@ -354,22 +354,22 @@ describe('class matchers', () => {
       const a = new A();
       jestExpect(a).testAccessToClassMatchers();
 
-      jestExpect(spyA).toHaveBeenCalledWith(a);
+      jestExpect(spyA).toHaveBeenCalledWith(a, 'test');
       jestExpect(spyRaw).not.toHaveBeenCalled();
     });
 
     it('should provide access to raw matchers from expect', () => {
-      jestExpect.getMatchers().testMatcher('test');
+      jestExpect.getMatchers().testMatcher.call({} as any, 1, 'test');
 
-      expect(spyRaw).toHaveBeenCalledWith('test');
+      expect(spyRaw).toHaveBeenCalledWith(1, 'test');
       expect(spyA).not.toHaveBeenCalled();
     });
 
     it('should provide access to class matchers from expect', () => {
       const a = new A();
-      jestExpect.getMatchers(A).testMatcher(a);
+      jestExpect.getMatchers(A).testMatcher.call({} as any, a, 'test');
 
-      expect(spyA).toHaveBeenCalledWith(a);
+      expect(spyA).toHaveBeenCalledWith(a, 'test');
       expect(spyRaw).not.toHaveBeenCalled();
       expect(jestExpect.getMatchers(A).toHaveFoo).toBeDefined();
       expect(jestExpect.getMatchers(A).toHaveNum).toBeDefined();

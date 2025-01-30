@@ -3,7 +3,14 @@ import {
   getFallbackMatchers,
   getMatchers,
 } from './jestMatchersObject';
-import type {MatcherContext, Matchers, RawMatcherFn} from './types';
+import type {
+  ClassConstructor,
+  FallbackMatchers,
+  MatcherContext,
+  MatcherFunctionsObject,
+  MatchersObject,
+  RawMatcherFn,
+} from './types';
 
 export type ProxySchemaResolver = (
   target: object,
@@ -57,14 +64,18 @@ export function createProxyFromSchema(
 
 export function resolveActiveMatcher(
   name: string,
-  classConstructor?: new (...args: Array<any>) => any,
+  classConstructor?: ClassConstructor,
 ): RawMatcherFn | undefined {
   return resolveActiveMatcherForClass(name, classConstructor);
 }
 
-export const resolveAllMatchersForClass = (
-  classConstructor?: new (...args: Array<any>) => any,
-): Matchers<void, unknown> => {
+export const resolveAllMatchersForClass = <
+  T extends ClassConstructor | undefined,
+>(
+  classConstructor?: T,
+): MatcherFunctionsObject<
+  T extends ClassConstructor ? InstanceType<T> : any
+> => {
   return new Proxy(
     {},
     {
@@ -72,40 +83,43 @@ export const resolveAllMatchersForClass = (
         return resolveActiveMatcherForClass(prop, classConstructor);
       },
     },
-  ) as Matchers<void, unknown>;
+  ) as MatcherFunctionsObject<
+    T extends ClassConstructor ? InstanceType<T> : any
+  >;
 };
 
 export function* resolveMatcherHierarchyForClass(
   name: string,
-  classConstructor?: new (...args: Array<any>) => any,
+  classConstructor?: ClassConstructor,
 ): Generator<RawMatcherFn, void, unknown> {
-  const fallbackMatchersArray = getFallbackMatchers()[name];
-  const firstMatcher = getMatchers()[name];
+  const fallbackMatchersArray =
+    getFallbackMatchers()[name as keyof FallbackMatchers];
+  const firstMatcher = getMatchers()[name as keyof MatchersObject];
   let currentClass = classConstructor;
   const allClassMatchers = getClassMatchers();
   while (currentClass && currentClass !== Function.prototype) {
     const classMatchers = allClassMatchers[currentClass.name];
     if (classMatchers) {
-      const classMatcher = classMatchers.matchers[name];
+      const classMatcher = classMatchers.matchers[name as keyof MatchersObject];
       if (classMatcher) {
-        yield classMatcher;
+        yield classMatcher as RawMatcherFn;
       }
     }
     currentClass = Object.getPrototypeOf(currentClass);
   }
   if (firstMatcher) {
-    yield firstMatcher;
+    yield firstMatcher as RawMatcherFn;
   }
   if (fallbackMatchersArray) {
     for (const matcher of fallbackMatchersArray) {
-      yield matcher;
+      yield matcher as RawMatcherFn;
     }
   }
 }
 
 export const resolveActiveMatcherForClass = (
   name: string,
-  classConstructor?: new (...args: Array<any>) => any,
+  classConstructor?: ClassConstructor,
 ): RawMatcherFn | undefined => {
   const matchers = resolveMatcherHierarchyForClass(name, classConstructor);
   return matchers.next().value || undefined;
@@ -113,7 +127,7 @@ export const resolveActiveMatcherForClass = (
 
 export const resolveEncapsulatedFallbackMatcherForClass = (
   matcherName: string,
-  classConstructor?: new (...args: Array<any>) => any,
+  classConstructor?: ClassConstructor,
   parentMatcherIndex = 0,
   matchersArray: Array<RawMatcherFn> = [
     ...resolveMatcherHierarchyForClass(matcherName, classConstructor),
