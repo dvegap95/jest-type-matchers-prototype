@@ -48,6 +48,7 @@ import toThrowMatchers, {
   createMatcher as createThrowMatcher,
 } from './toThrowMatchers';
 import type {
+  ClassConstructor,
   Expect,
   ExpectationResult,
   MatcherContext,
@@ -389,7 +390,7 @@ const makeThrowingMatcher = (
 
 expect.extend = (
   matchers: MatchersObject,
-  classConstructor?: new (...args: Array<any>) => any,
+  classConstructor?: ClassConstructor,
 ) => setMatchers(matchers, false, expect, classConstructor);
 
 expect.addEqualityTesters = customTesters =>

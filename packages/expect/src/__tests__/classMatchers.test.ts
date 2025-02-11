@@ -1,5 +1,6 @@
 import jestExpect from '../';
 import {getMatchers, resetMatchers} from '../jestMatchersObject';
+import type {ExtendedMatchersForClass} from '../typeUtils';
 import type {MatcherContext, MatchersObject, RawMatcherFn} from '../types';
 
 class A {
@@ -28,15 +29,46 @@ class C extends B {
 const defaultMatchers = getMatchers();
 
 declare module '../types' {
-  interface Matchers<R> {
-    toHaveFoo: (expected: string) => R;
-    toHaveNum: (expected: number) => R;
-    toHaveColor: (expected: string) => R;
-    toBeMultipleOf: (expected: number) => R;
-    toHaveChainMatcher: () => R;
-    testAccessToRawMatchers: () => R;
-    testAccessToClassMatchers: () => R;
-    testMatcher: (expected: any) => R;
+  interface ClassMatchers<R> {
+    default: ExtendedMatchersForClass<
+      any,
+      R,
+      {
+        toBeMultipleOf: (expected: number) => R;
+        toHaveColor: (expected: string) => R;
+        toHaveNum: (expected: number) => R;
+        toHaveChainMatcher: () => R;
+      }
+    >;
+    A: ExtendedMatchersForClass<
+      A,
+      R,
+      {
+        toHaveFoo: (expected: string) => R;
+        toHaveNum: (expected: number) => R;
+        toHaveColor: (expected: string) => R;
+        toHaveChainMatcher: () => R;
+        testAccessToRawMatchers: () => R;
+        testAccessToClassMatchers: () => R;
+        testMatcher: (expected: string) => R;
+      }
+    >;
+    B: ExtendedMatchersForClass<
+      B,
+      R,
+      {
+        toHaveNum: (expected: number) => R;
+        toHaveFoo: (expected: string) => R;
+      }
+    >;
+    C: ExtendedMatchersForClass<
+      C,
+      R,
+      {
+        toBeMultipleOf: (expected: number) => R;
+        toHaveNum: (expected: number) => R;
+      }
+    >;
   }
 }
 
@@ -313,22 +345,22 @@ describe('class matchers', () => {
           };
         },
       };
-      const matchersA: MatchersObject = {
-        testAccessToClassMatchers(actual: any) {
+      const matchersA: MatchersObject<A> = {
+        testAccessToClassMatchers(actual) {
           this.matchers.testMatcher.call(this, actual, 'test');
           return {
             message: () => 'accessed class matchers',
             pass: true,
           };
         },
-        testAccessToRawMatchers(actual: any) {
+        testAccessToRawMatchers(actual) {
           this.rawMatchers.testMatcher.call(this, actual, 'test');
           return {
             message: () => 'accessed raw matchers',
             pass: true,
           };
         },
-        testMatcher(_: any) {
+        testMatcher(_actual, _expected) {
           return {
             message: () => 'test matcher',
             pass: true,

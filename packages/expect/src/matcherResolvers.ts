@@ -4,10 +4,10 @@ import {
   getMatchers,
 } from './jestMatchersObject';
 import type {
+  AllMatchersObject,
   ClassConstructor,
   FallbackMatchers,
   MatcherContext,
-  MatcherFunctionsObject,
   MatchersObject,
   RawMatcherFn,
 } from './types';
@@ -73,9 +73,7 @@ export const resolveAllMatchersForClass = <
   T extends ClassConstructor | undefined,
 >(
   classConstructor?: T,
-): MatcherFunctionsObject<
-  T extends ClassConstructor ? InstanceType<T> : any
-> => {
+): AllMatchersObject<T extends ClassConstructor ? InstanceType<T> : any> => {
   return new Proxy(
     {},
     {
@@ -83,9 +81,7 @@ export const resolveAllMatchersForClass = <
         return resolveActiveMatcherForClass(prop, classConstructor);
       },
     },
-  ) as MatcherFunctionsObject<
-    T extends ClassConstructor ? InstanceType<T> : any
-  >;
+  ) as AllMatchersObject<T extends ClassConstructor ? InstanceType<T> : any>;
 };
 
 export function* resolveMatcherHierarchyForClass(

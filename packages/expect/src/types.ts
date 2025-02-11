@@ -10,6 +10,12 @@ import type {EqualsFunction, Tester} from '@jest/expect-utils';
 import type * as jestMatcherUtils from 'jest-matcher-utils';
 import type {MockInstance} from 'jest-mock';
 import type {INTERNAL_MATCHER_FLAG} from './jestMatchersObject';
+import type {
+  AllMatcherDefinitions,
+  AllMatcherFunctions,
+  AllMatcherKeys,
+  BaseMatcherForClass,
+} from './typeUtils';
 
 export type SyncExpectationResult = {
   pass: boolean;
@@ -24,11 +30,6 @@ export type OptionalInstanceType<T extends ClassConstructor | undefined> =
 export type AsyncExpectationResult = Promise<SyncExpectationResult>;
 
 export type ExpectationResult = SyncExpectationResult | AsyncExpectationResult;
-
-export type PublicMatchers<
-  R extends void | Promise<void> = void,
-  T = unknown,
-> = Omit<Matchers<R, T>, '_unusedT'>;
 
 export type MatcherFunctionWithContext<
   Context extends MatcherContext = MatcherContext,
@@ -51,27 +52,34 @@ export type RawMatcherFn<
   [INTERNAL_MATCHER_FLAG]?: boolean;
 };
 
-export type MatchersObject<T = any> = {
-  [name in keyof Partial<PublicMatchers>]: RawMatcherFn<
-    MatcherContext<name>,
-    T,
-    Parameters<PublicMatchers[name]>
+export type AllMatchersObject<T = any> = {
+  [name in AllMatcherKeys]: RawMatcherFn<
+    MatcherContext<T, name>,
+    Parameters<AllMatcherFunctions<T>[name]>[0],
+    Parameters<AllMatcherFunctions<T>[name]> extends [any, ...infer Rest]
+      ? [...Rest, void?]
+      : [void?]
   >;
 };
+
+export type MatchersObject<T = any> = Partial<AllMatchersObject<T>>;
+
+type BaseMatcherWithContext<T, N extends AllMatcherKeys> =
+  BaseMatcherForClass<T, N> extends (actual: infer A, ...args: infer P) => any
+    ? RawMatcherFn<
+        MatcherContext<T, N> & {
+          baseMatcher?: any;
+        },
+        A,
+        P
+      >
+    : never;
 
 export type ClassMatchersObject = {
   [name: string]: {
     matchers: MatchersObject;
     classConstructor: ClassConstructor;
   };
-};
-
-export type MatcherFunctionsObject<T = any> = {
-  [name in keyof PublicMatchers]: RawMatcherFn<
-    MatcherContext<T>,
-    T,
-    Parameters<PublicMatchers[name]>
-  >;
 };
 
 export type FallbackMatchers = {
@@ -81,15 +89,18 @@ export type FallbackMatchers = {
 export type ThrowingMatcherFn = (actual: any) => void;
 export type PromiseMatcherFn = (actual: any) => Promise<void>;
 
-export interface MatcherUtils<N = any> {
+export interface MatcherUtils<
+  T = any,
+  N extends AllMatcherKeys | 'unspecified' = 'unspecified',
+> {
   customTesters: Array<Tester>;
   dontThrow(): void;
   equals: EqualsFunction;
-  baseMatcher?: N extends keyof MatcherFunctionsObject<any>
-    ? MatcherFunctionsObject<any>[N]
-    : (this: MatcherContext<any>, ...args: Array<any>) => any;
-  matchers: MatcherFunctionsObject<any>;
-  rawMatchers: MatcherFunctionsObject<any>;
+  baseMatcher?: N extends AllMatcherKeys
+    ? BaseMatcherWithContext<T, N>
+    : (...args: Array<any>) => any;
+  matchers: AllMatchersObject<T>;
+  rawMatchers: AllMatchersObject<T>;
   utils: typeof jestMatcherUtils & {
     iterableEquality: Tester;
     subsetEquality: Tester;
@@ -113,7 +124,10 @@ export interface MatcherState {
   testPath?: string;
 }
 
-export type MatcherContext<N = any> = MatcherUtils<N> & Readonly<MatcherState>;
+export type MatcherContext<
+  T = any,
+  N extends AllMatcherKeys | 'unspecified' = 'unspecified',
+> = MatcherUtils<T, N> & Readonly<MatcherState>;
 
 export type AsymmetricMatcher = {
   asymmetricMatch(other: unknown): boolean;
@@ -139,14 +153,18 @@ export interface BaseExpect {
   ): void;
   extractExpectedAssertionsErrors(): ExpectedAssertionsErrors;
   getState(): MatcherState;
-  getMatchers(classConstructor?: ClassConstructor): MatcherFunctionsObject<any>;
+  getMatchers<T extends ClassConstructor = any>(
+    classConstructor?: T,
+  ): AllMatchersObject<InstanceType<T>>;
   hasAssertions(): void;
   setState(state: Partial<MatcherState>): void;
 }
 
 export type Expect = (<T = unknown>(
   actual: T,
-) => Matchers<void, T> & Inverse<Matchers<void, T>> & PromiseMatchers<T>) &
+) => AllMatcherDefinitions<void, T> &
+  Inverse<AllMatcherDefinitions<void, T>> &
+  PromiseMatchers<T>) &
   BaseExpect &
   AsymmetricMatchers &
   Inverse<Omit<AsymmetricMatchers, 'any' | 'anything'>>;
@@ -222,7 +240,7 @@ export interface Matchers<R extends void | Promise<void>, T = unknown> {
    * Ensure that an object is an instance of a class.
    * This matcher uses `instanceof` underneath.
    */
-  toBeInstanceOf(expected: unknown): R;
+  toBeInstanceOf(expected: ClassConstructor): R;
   /**
    * For comparing floating point numbers.
    */
@@ -498,3 +516,10 @@ type WithAsymmetricMatchers<P extends Array<any>> =
 type DeepAsymmetricMatcher<T> = T extends object
   ? AsymmetricMatcher | {[K in keyof T]: DeepAsymmetricMatcher<T[K]>}
   : AsymmetricMatcher | T;
+
+export interface ClassMatchers<
+  R extends void | Promise<void> = void,
+  T = unknown,
+> {
+  _unusedT(expected: T): R;
+}
