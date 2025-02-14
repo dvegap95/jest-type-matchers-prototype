@@ -1545,6 +1545,37 @@ expect.extend({
 });
 ```
 
+#### Custom Class Matchers
+
+Jest allows you to extend matchers for specific classes using `expect.extend`. This feature enables you to define matchers that are only applicable to instances of a particular class and their subclasses, providing more context-aware testing capabilities.
+
+Here's how you can define and use custom matchers for a specific class:
+
+```js
+class MyClass {
+  // class implementation
+  get customProperty() {
+    return 'customProperty';
+  }
+}
+
+const myClassMatchers = {
+  toHaveCustomProperty(received, expected) {
+    const pass = received.customProperty === expected;
+    return {
+      message: () => `expected ${received} to have custom property ${expected}`,
+      pass,
+    };
+  },
+};
+
+expect.extend(myClassMatchers, MyClass);
+
+// Usage
+const instance = new MyClass();
+expect(instance).toHaveCustomProperty('expectedValue');
+```
+
 These helper functions and properties can be found on `this` inside a custom matcher:
 
 #### `this.isNot`
@@ -1628,6 +1659,78 @@ When an assertion fails, the error message should give as much signal as necessa
 #### `this.customTesters`
 
 If your matcher does a deep equality check using `this.equals`, you may want to pass user-provided custom testers to `this.equals`. The custom equality testers the user has provided using the `addEqualityTesters` API are available on this property. The built-in Jest matchers pass `this.customTesters` (along with other built-in testers) to `this.equals` to do deep equality, and your custom matchers may want to do the same.
+
+#### `this.rawMatchers`
+
+If you find yourself extending the funtionality of an existing matcher, you can use `this.rawMatchers` to leverage the current implementation and extend it with your own functionality.
+
+```js
+expect.extend({
+  toHaveErrorText(received, expected) {
+    const errorResult = this.rawMatchers.toHaveError.call(this, received); // previously defined matcher that checks for an error
+    if (!errorResult.pass) {
+      return errorResult;
+    }
+    return {
+      pass: received.errorText === expected,
+      message: () =>
+        `Expected error text to be ${expected}, but got ${received.errorText}`,
+    };
+  },
+});
+```
+
+#### `this.matchers`
+
+Similar to `this.rawMatchers`, but where in the context of leveraging an existing matcher for an specific class, whereas `this.rawMatchers` would return the generic implementation of the matcher extended for every types without no specific class provided to `expect.extend`, `this.matchers` would return the specific implementation of the matcher extended for the specific class provided to `expect.extend`, in case there's no specific implementation for the class, it would fallback to the generic implementation.
+
+```js
+class CustomClass {
+  value = 1;
+}
+
+expect.extend({// raw matchers
+  toBePositive(received: number) {
+    const pass = received > 0;
+    return {
+      pass,
+      message: () => `expected ${received} to be greater than 0`,
+    };
+  },
+});
+
+expect.extend({// class specific matchers
+  toBePositive(received: CustomClass) {
+    return this.rawMatchers.toBePositive.call(this, received.value);
+  },
+  toBePositiveAndEven(received: CustomClass) {
+    const positiveResult = this.matchers.toBePositive.call(this, received);
+    // Instead of this.rawMatchers.toBePositive.call(this, received.value);
+    const isEven = received.value % 2 === 0;
+    return {
+      pass: positiveResult.pass && isEven,
+      message: () => `expected ${received} to be positive and even`,
+    };
+  },
+}, CustomClass);
+```
+
+#### `this.baseMatcher`
+
+The `baseMatcher` property provides access to the implementation that is currently being extended and therefore overwritten by the current matcher, tracking it up the inheritance chain until it finds the same matcher defined for a parent of the current class, in case there's no such a matcher, it will fallback to the generic implementation of it. If there's no prior definition of the matcher at all, the property will then be `undefined`.
+
+```js
+// Simple example extending a matcher just to change the output message
+expect.extend({
+  toBePositive(received) {
+    const {pass} = this.baseMatcher!.call(this, received);
+    return {
+      pass,
+      message: () => 'Number is not positive',
+    };
+  },
+});
+```
 
 #### Custom snapshot matchers
 

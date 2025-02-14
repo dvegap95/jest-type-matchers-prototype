@@ -171,6 +171,132 @@ The function that throws an exception needs to be invoked within a wrapping func
 
 :::
 
+## Class Matchers
+
+Class matchers allow you to define custom matchers specific to a class, enabling more granular and context-aware testing. This feature is useful when you want to extend or override default matchers for specific classes.
+
+### Defining Class Matchers
+
+To define class matchers, use the `jestExpect.extend` method, passing in your custom matchers and the class constructor:
+
+```javascript
+class MyClass {
+  // class implementation
+}
+
+const myClassMatchers = {
+  toHaveCustomProperty(received, expected) {
+    const pass = received.customProperty === expected;
+    return {
+      message: () => `expected ${received} to have custom property ${expected}`,
+      pass,
+    };
+  },
+};
+
+jestExpect.extend(myClassMatchers, MyClass);
+```
+
+### Using Class Matchers
+
+Once defined, you can use class matchers in your tests just like any other matcher:
+
+```javascript
+test('MyClass instance has custom property', () => {
+  const instance = new MyClass();
+  expect(instance).toHaveCustomProperty('expectedValue');
+});
+```
+
+### Best Practices
+
+- Use class matchers to encapsulate logic specific to a class, improving test readability and maintainability.
+- Ensure that class matchers provide clear and informative error messages to aid debugging.
+- Consider fallback to default matchers when appropriate, to avoid redundancy.
+
+### Inheritance and Base Matchers
+
+Class matchers support inheritance, allowing matchers to be defined at any level of a class hierarchy. When a matcher is called, Jest will traverse up the class hierarchy to find the most specific matcher available, eventually falling back to raw matchers if no class-specific matchers are found.
+
+This means that if a matcher is not defined for a specific class, Jest will look for the matcher in the parent class, and continue up the hierarchy until it reaches the raw matcher. This provides flexibility and ensures that matchers are available at the most appropriate level of specificity.
+
+For example, if you have a class `Child` that extends `Parent`, and a matcher is defined for `Parent` but not for `Child`, Jest will use the `Parent` matcher when testing an instance of `Child`.
+
+```javascript
+class Parent {
+  // parent class implementation
+}
+
+class Child extends Parent {
+  // child class implementation
+}
+
+const parentMatchers = {
+  toHaveParentProperty(received, expected) {
+    const pass = received.parentProperty === expected;
+    return {
+      message: () => `expected ${received} to have parent property ${expected}`,
+      pass,
+    };
+  },
+};
+
+jestExpect.extend(parentMatchers, Parent);
+
+// Usage
+const childInstance = new Child();
+expect(childInstance).toHaveParentProperty('expectedValue');
+```
+
+This feature ensures that your tests can leverage the full power of inheritance, making them more robust and maintainable.
+
+### Base Matchers in Context
+
+When defining class matchers, you can access base matchers within the context of your custom matcher. This allows you to build upon existing matchers, providing additional functionality or constraints specific to your class.
+
+For example, if you have a base matcher that checks for a property, you can extend it in your class matcher to add more specific checks:
+
+```javascript
+class Base {
+  // base class implementation
+}
+
+class Derived extends Base {
+  // derived class implementation
+}
+
+const baseMatchers = {
+  toHaveBaseProperty(received, expected) {
+    const pass = received.baseProperty === expected;
+    return {
+      message: () => `expected ${received} to have base property ${expected}`,
+      pass,
+    };
+  },
+};
+
+const derivedMatchers = {
+  toHaveDerivedProperty(received, expected) {
+    // Access the base matcher within the context
+    const basePass = this.baseMatcher.call(this, received, expected);
+    const derivedPass = received.derivedProperty === expected;
+    return {
+      message: () => `expected ${received} to have derived property ${expected}`,
+      pass: basePass.pass && derivedPass,
+    };
+  },
+};
+
+jestExpect.extend(baseMatchers, Base);
+jestExpect.extend(derivedMatchers, Derived);
+
+// Usage
+const derivedInstance = new Derived();
+expect(derivedInstance).toHaveDerivedProperty('expectedValue');
+```
+
+In this example, the `toHaveDerivedProperty` matcher uses the base matcher `toHaveBaseProperty` to ensure that both base and derived properties meet the expected conditions. This approach allows for more modular and reusable matchers, leveraging the power of inheritance and context in Jest's testing framework.
+
 ## And More
 
 This is just a taste. For a complete list of matchers, check out the [reference docs](ExpectAPI.md).
