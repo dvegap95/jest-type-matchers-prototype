@@ -106,7 +106,7 @@ export type AllMatcherFunctions<
         [k in AllMatcherKeys]: k extends keyof CM
           ? CM[k]
           : k extends keyof Matchers<R, any>
-            ? MatchersWithActual<R, unknown>[k]
+            ? MatchersWithActual<R, T>[k]
             : never;
       }
     : never;

@@ -18,6 +18,8 @@ import type {JestExpect} from './types';
 export type {
   AsymmetricMatchers,
   Matchers,
+  ClassMatchers,
+  MatchersObject,
   MatcherContext,
   MatcherFunction,
   MatcherFunctionWithContext,
@@ -25,6 +27,21 @@ export type {
   MatcherUtils,
 } from 'expect';
 export type {JestExpect} from './types';
+
+declare module 'expect' {
+  interface Matchers<R> {
+    toMatchInlineSnapshot(
+      propertiesOrSnapshot?: object | string,
+      inlineSnapshot?: string,
+    ): R;
+    toMatchSnapshot(propertiesOrSnapshot?: object | string, hint?: string): R;
+    toThrowErrorMatchingInlineSnapshot(
+      inlineSnapshot?: string,
+      fromPromise?: boolean,
+    ): R;
+    toThrowErrorMatchingSnapshot(hint?: string, promise?: boolean): R;
+  }
+}
 
 function createJestExpect(): JestExpect {
   expect.extend({

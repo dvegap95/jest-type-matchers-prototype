@@ -117,7 +117,8 @@ export const setMatchers = (
       value: isInternal,
     });
 
-    if (!isInternal) {
+    // TODO: consider class specific asymmetric matchers
+    if (!isInternal && !classConstructor) {
       // expect is defined
 
       class CustomMatcher extends AsymmetricMatcher<

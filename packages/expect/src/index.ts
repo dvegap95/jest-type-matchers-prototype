@@ -52,6 +52,7 @@ import type {
   Expect,
   ExpectationResult,
   MatcherContext,
+  MatcherExtendedUtils,
   MatcherState,
   MatcherUtils,
   MatchersObject,
@@ -75,6 +76,8 @@ export type {
   MatcherState,
   MatcherUtils,
   Matchers,
+  ClassMatchers,
+  MatchersObject,
   SyncExpectationResult,
 } from './types';
 
@@ -275,11 +278,16 @@ const makeThrowingMatcher = (
       subsetEquality,
     };
 
-    const matcherUtilsThing: MatcherUtils = {
+    const matcherExtendedUtils: MatcherExtendedUtils = {
       baseMatcher: resolveEncapsulatedFallbackMatcherForClass(
         matcherName,
         actual?.constructor,
       ),
+      matchers: resolveAllMatchersForClass(actual?.constructor),
+      rawMatchers: resolveAllMatchersForClass(undefined),
+    };
+
+    const matcherUtilsThing: MatcherUtils = {
       customTesters: getCustomEqualityTesters(),
       // When throws is disabled, the matcher will not throw errors during test
       // execution but instead add them to the global matcher state. If a
@@ -288,14 +296,13 @@ const makeThrowingMatcher = (
       // failures in a test.
       dontThrow: () => (throws = false),
       equals,
-      matchers: resolveAllMatchersForClass(actual?.constructor),
-      rawMatchers: resolveAllMatchersForClass(undefined),
       utils,
     };
 
     const matcherContext: MatcherContext = {
       ...getState<MatcherState>(),
       ...matcherUtilsThing,
+      ...matcherExtendedUtils,
       error: err,
       isNot,
       promise,

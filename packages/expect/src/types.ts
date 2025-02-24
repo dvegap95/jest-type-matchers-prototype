@@ -36,7 +36,21 @@ export type MatcherFunctionWithContext<
   Actual = unknown,
   Expected extends
     Array<any> = [] /** TODO should be: extends Array<unknown> = [] */,
-> = (this: Context, actual: Actual, ...expected: Expected) => ExpectationResult;
+> =
+  Actual extends Array<any>
+    ? Expected extends []
+      ? // Legacy support for type parameters without specifying actual (treating Actual as Expected)
+        (this: Context, actual: any, ...rest: Actual) => ExpectationResult
+      : (
+          this: Context,
+          actual: Actual,
+          ...expected: Expected
+        ) => ExpectationResult
+    : (
+        this: Context,
+        actual: Actual,
+        ...expected: Expected
+      ) => ExpectationResult;
 
 export type MatcherFunction<Expected extends Array<unknown> = []> =
   MatcherFunctionWithContext<MatcherContext, Expected>;
@@ -94,22 +108,24 @@ export type FallbackMatchers = {
 export type ThrowingMatcherFn = (actual: any) => void;
 export type PromiseMatcherFn = (actual: any) => Promise<void>;
 
-export interface MatcherUtils<
-  T = any,
-  N extends AllMatcherKeys | 'unspecified' = 'unspecified',
-> {
+export interface MatcherUtils {
   customTesters: Array<Tester>;
   dontThrow(): void;
   equals: EqualsFunction;
+  utils: typeof jestMatcherUtils & {
+    iterableEquality: Tester;
+    subsetEquality: Tester;
+  };
+}
+export interface MatcherExtendedUtils<
+  T = any,
+  N extends AllMatcherKeys | 'unspecified' = 'unspecified',
+> {
   baseMatcher?: N extends AllMatcherKeys
     ? BaseMatcherWithContext<T, N>
     : (...args: Array<any>) => any;
   matchers: AllMatchersObject<T>;
   rawMatchers: AllMatchersObject<T>;
-  utils: typeof jestMatcherUtils & {
-    iterableEquality: Tester;
-    subsetEquality: Tester;
-  };
 }
 
 export interface MatcherState {
@@ -132,7 +148,9 @@ export interface MatcherState {
 export type MatcherContext<
   T = any,
   N extends AllMatcherKeys | 'unspecified' = 'unspecified',
-> = MatcherUtils<T, N> & Readonly<MatcherState>;
+> = MatcherUtils & MatcherExtendedUtils<T, N> & Readonly<MatcherState>;
+
+export type AsymetricMatcherContext = MatcherUtils & Readonly<MatcherState>;
 
 export type AsymmetricMatcher = {
   asymmetricMatch(other: unknown): boolean;

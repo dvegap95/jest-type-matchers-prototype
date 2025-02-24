@@ -17,8 +17,8 @@ import * as matcherUtils from 'jest-matcher-utils';
 import {pluralize} from 'jest-util';
 import {getCustomEqualityTesters, getState} from './jestMatchersObject';
 import type {
+  AsymetricMatcherContext,
   AsymmetricMatcher as AsymmetricMatcherInterface,
-  MatcherContext,
   MatcherState,
 } from './types';
 
@@ -66,7 +66,7 @@ export abstract class AsymmetricMatcher<T>
     protected inverse = false,
   ) {}
 
-  protected getMatcherContext(): MatcherContext {
+  protected getMatcherContext(): AsymetricMatcherContext {
     return {
       customTesters: getCustomEqualityTesters(),
       // eslint-disable-next-line @typescript-eslint/no-empty-function

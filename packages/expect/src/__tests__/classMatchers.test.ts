@@ -81,7 +81,6 @@ declare module '../types' {
     >;
   }
 }
-
 const passNum = 1234;
 const passColor = 'red';
 
