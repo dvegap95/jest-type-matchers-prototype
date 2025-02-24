@@ -21,38 +21,40 @@ class B extends A {
   }
 }
 class C extends B {
+  foo3 = 'bar3';
   override get num() {
     return this._num;
   }
 }
 
+class D {
+  foo4 = 'bar4';
+}
+
 const defaultMatchers = getMatchers();
 
 declare module '../types' {
+  interface Matchers<R> {
+    toBeMultipleOf: (expected: number) => R;
+    toHaveColor: (expected: string) => R;
+    toHaveNum: (expected: number) => R;
+    toHaveChainMatcher: () => R;
+    toHaveOtherProperty: (expected: string) => R;
+  }
   interface ClassMatchers<R> {
-    default: ExtendedMatchersForClass<
-      any,
-      R,
-      {
-        toBeMultipleOf: (expected: number) => R;
-        toHaveColor: (expected: string) => R;
-        toHaveNum: (expected: number) => R;
-        toHaveChainMatcher: () => R;
-      }
-    >;
     A: ExtendedMatchersForClass<
       A,
       R,
       {
-        toHaveFoo: (expected: string) => R;
         toHaveNum: (expected: number) => R;
-        toHaveColor: (expected: string) => R;
         toHaveChainMatcher: () => R;
         testAccessToRawMatchers: () => R;
         testAccessToClassMatchers: () => R;
         testMatcher: (expected: string) => R;
       }
-    >;
+    > & {
+      toHaveFoo: (actual: A, expected: string) => R;
+    };
     B: ExtendedMatchersForClass<
       B,
       R,
@@ -67,6 +69,14 @@ declare module '../types' {
       {
         toBeMultipleOf: (expected: number) => R;
         toHaveNum: (expected: number) => R;
+        toHaveOtherProperty: (expected: string) => R;
+      }
+    >;
+    D: ExtendedMatchersForClass<
+      D,
+      R,
+      {
+        toHaveOtherProperty: (expected: string) => R;
       }
     >;
   }
@@ -150,7 +160,6 @@ describe('class matchers', () => {
       jestExpect(rawMatchers.toHaveNum).toHaveBeenCalledWith(passNum, passNum);
     });
     it('should fallback to the default matcher if the argument is a class but not registered', () => {
-      class D {}
       const d = new D();
       jestExpect(d).toHaveNum(passNum);
       jestExpect(rawMatchers.toHaveNum).toHaveBeenCalledWith(d, passNum);

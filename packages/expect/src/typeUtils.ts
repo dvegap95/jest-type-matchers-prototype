@@ -1,13 +1,18 @@
 import type {ClassMatchers, Matchers} from './types';
+
 export type Values<T> = T[keyof T];
 type SpreadInKeys<T, K extends string> = {
-  [P in K]: P extends keyof T ? T[P] : never;
+  [P in K]: P extends keyof T
+    ? T[P] extends (actual: infer A, ...args: Array<any>) => any
+      ? T[P] & {_param: A}
+      : never
+    : never;
 };
 
-type FunctionWithActual<T, F extends (...args: Array<any>) => any> = ((
+type FunctionWithActual<T, F extends (...args: Array<any>) => any> = (
   actual: T,
   ...rest: Parameters<F>
-) => ReturnType<F>) & {_params: T};
+) => ReturnType<F>;
 
 export type MatchersWithActual<R extends void | Promise<void>, T> = {
   [key in keyof Matchers<R, T>]: FunctionWithActual<T, Matchers<R, T>[key]>;
@@ -64,7 +69,7 @@ type SpreadClassMatchersObject = SpreadNestedObject<
 >;
 
 type AllParams = {
-  [k in keyof SpreadClassMatchersObject]: SpreadClassMatchersObject[k]['_params'];
+  [k in keyof SpreadClassMatchersObject]: SpreadClassMatchersObject[k]['_param'];
 };
 
 type AllClassMatchers = {
@@ -81,8 +86,8 @@ export type ClassMatchersForClass<T> = {
     actual: infer A,
     ...args: infer P
   ) => infer R
-    ? A extends T
-      ? (actual: T, ...args: P) => R
+    ? T extends A
+      ? (actual: T, ...args: P) => R // TODO: return the actual type extended by T with an util similar to FirstParent
       : never
     : never;
 };
@@ -99,11 +104,7 @@ export type AllMatcherFunctions<
   ClassMatchersForClass<T> extends infer CM
     ? {
         [k in AllMatcherKeys]: k extends keyof CM
-          ? CM[k] extends never
-            ? k extends keyof Matchers<R, any>
-              ? MatchersWithActual<R, unknown>[k]
-              : never
-            : CM[k]
+          ? CM[k]
           : k extends keyof Matchers<R, any>
             ? MatchersWithActual<R, unknown>[k]
             : never;
@@ -115,7 +116,11 @@ type Parents<T, U> = U extends any ? (T extends U ? U : never) : never;
 type FirstParent<T, U> =
   Parents<T, U> extends never
     ? never
-    : UnionToIntersection<Exclude<Parents<T, U>, T>>;
+    : Exclude<Parents<T, U>, T> extends infer S
+      ? S extends never
+        ? never
+        : UnionToIntersection<S>
+      : never;
 
 export type BaseMatcherForClass<
   T,
@@ -128,7 +133,9 @@ export type BaseMatcherForClass<
         : never
       : (actual: FirstParent<T, A>, ...args: P) => R
     : never
-  : undefined;
+  : M extends keyof Matchers<any, any>
+    ? MatchersWithActual<any, unknown>[M]
+    : undefined;
 
 export type AllMatcherDefinitions<
   R extends void | Promise<void> = void,

@@ -1861,6 +1861,10 @@ it('transitions as expected', () => {
 });
 ```
 
+### Accessing matchers implementation
+
+You can access all the matchers implemented for a given class by calling `expect.getMatchers(Class?)`, this will return a proxy that will resolve to all the matchers implemented for the given class, if no class is provided, it will return a proxy that will resolve to all the matchers implemented.
+
 ## Serializable properties
 
 ### `SERIALIZABLE_PROPERTIES`
@@ -1896,3 +1900,141 @@ expect(received).toEqual(expected) // deep equality
 Expected: {"amount": 10, "unit": "L"}
 Received: {"amount": 1, "unit": "L"}
 ```
+
+## TypeScript
+
+### Custom matchers through `Matchers` interface
+
+Jest's `expect` API is fully typed and works with TypeScript. You can use it in your TypeScript codebase without any additional setup, you can leverage the interfaces provided to create your own custom matchers and having them available as part of the `expect` API.
+
+```ts
+import {expect} from 'jest';
+
+declare module 'jest' {
+  interface Matchers<R> {
+    toBePositive(): R;
+  }
+}
+
+expect.extend({
+  toBePositive(received) {
+    const pass = received > 0;
+    return {
+      pass,
+      message: () => `expected ${received} to be greater than 0`,
+    };
+  },
+});
+```
+
+The `Matchers` interface provides a way to declare the signature of the custom matchers specifying the type of the arguments they will receive if any.
+
+### Custom matchers through `ClassMatchers` interface
+
+The `ClassMatchers` interface provides a way to declare overloaded matchers for different types. This can be done by using a single global matcher signature with a Union type of all the actual parameters it can be applied over, or by using a single matcher signature for each type it can be applied over. In order for the matcher overloads to coexist, their signatures must be declared as a child property of the interface.
+
+```ts
+declare module 'jest' {
+  interface ClassMatchers<R> {
+    myMatchers: {
+      toBeMultipleOf: (actual: MyClass | MyOtherClass, expected: number) => R;
+    };
+  }
+}
+```
+
+In a more structured project you might want to declare these types where the actual matchers are defined, in the file where the matchers are defined.
+
+```ts
+// MyClass.ts
+
+class MyClass {
+  constructor(public value: number) {}
+}
+
+declare module 'jest' {
+  interface ClassMatchers<R> {
+    myClassMatchers: {
+      toBeMultipleOf: (actual: MyClass, expected: number) => R;
+    };
+  }
+}
+
+expect.extend({
+  toBeMultipleOf(actual, expected) {
+    const pass = actual % expected === 0;
+    return {
+      pass,
+      message: () => `expected ${actual} to be multiple of ${expected}`,
+    };
+  },
+}, MyClass);
+```
+
+```ts
+// MyOtherClass.ts
+
+class MyOtherClass {
+  constructor(public value: number) {}
+}
+
+declare module 'jest' {
+  interface ClassMatchers<R> {
+    myOtherClassMatchers: {
+      toBeMultipleOf: (actual: MyOtherClass, expected: number) => R;
+    };
+  }
+}
+
+expect.extend({
+  toBeMultipleOf(actual, expected) {
+    const pass = actual.value % expected === 0;
+    return {
+      pass,
+      message: () => `expected ${actual.value} to be multiple of ${expected}`,
+    };
+  },
+}, MyOtherClass);
+```
+
+#### Type utilities `ExtendedMatchersForClass` and `ExtendedRawMatchersForClass`
+
+The `ExtendedMatchersForClass` and `ExtendedRawMatchersForClass` types are used to extend the `Matchers` and `RawMatchers` interfaces for a given class in a more compact way. In case of raw matchers, you can only specify the types and the name of the keys for which you want to extend the matchers.
+
+```ts
+import {type ExtendedMatchersForClass, ExtendedRawMatchersForClass} from 'jest';
+
+declare module 'jest' {
+  interface ClassMatchers<R> {
+    myClassMatchers: ExtendedMatchersForClass<MyClass, R, {
+      toBeMultipleOf: (expected: number) => R;
+    }>;
+    // this is equivalent to 
+    // {  
+    //   toBeMultipleOf: (actual: MyClass, expected: number) => R;
+    // }
+  }
+}
+```
+
+```ts
+import type {ExtendedRawMatchersForClass} from 'jest';
+
+declare module 'jest' {
+  interface RawMatchers {
+    myClassMatchers: ExtendedRawMatchersForClass<MyClass, R, 'toBeTruthy' 
+    | 'toBeFalsy'>;
+    // this is equivalent to 
+    // {
+    //   toBeTruthy: (actual: MyClass) => R;
+    //   toBeFalsy: (actual: MyClass) => R;
+    // }
+  }
+}
+```
+
+
+
+
+
+

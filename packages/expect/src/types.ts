@@ -64,16 +64,21 @@ export type AllMatchersObject<T = any> = {
 
 export type MatchersObject<T = any> = Partial<AllMatchersObject<T>>;
 
-type BaseMatcherWithContext<T, N extends AllMatcherKeys> =
-  BaseMatcherForClass<T, N> extends (actual: infer A, ...args: infer P) => any
-    ? RawMatcherFn<
-        MatcherContext<T, N> & {
-          baseMatcher?: any;
-        },
-        A,
-        P
-      >
-    : never;
+export type BaseMatcherWithContext<T, N extends AllMatcherKeys> =
+  BaseMatcherForClass<T, N> extends never
+    ? never
+    : BaseMatcherForClass<T, N> extends (
+          actual: infer A,
+          ...args: infer P
+        ) => any
+      ? RawMatcherFn<
+          MatcherContext<T, N> & {
+            baseMatcher?: any;
+          },
+          A,
+          P
+        >
+      : never;
 
 export type ClassMatchersObject = {
   [name: string]: {
