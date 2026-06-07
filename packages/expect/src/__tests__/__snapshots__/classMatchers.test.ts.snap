@@ -1,0 +1,5 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`prints a useful message when class identity fails 1`] = `expected entity identity expected-id, received actual-id`;
+
+exports[`prints a useful message when email does not match 1`] = `expected user to have email right@example.com, received wrong@example.com`;

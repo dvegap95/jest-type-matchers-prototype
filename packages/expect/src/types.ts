@@ -168,9 +168,27 @@ export interface BaseExpect {
   setState(state: Partial<MatcherState>): void;
 }
 
-export type Expect = (<T = unknown>(
-  actual: T,
-) => Matchers<void, T> & Inverse<Matchers<void, T>> & PromiseMatchers<T>) &
+type PromiseMatchers<T = unknown> = {
+  /**
+   * Unwraps the reason of a rejected promise so any other matcher can be chained.
+   * If the promise is fulfilled the assertion fails.
+   */
+  rejects: AllMatcherDefinitions<Promise<void>, T> &
+    Inverse<AllMatcherDefinitions<Promise<void>, T>>;
+  /**
+   * Unwraps the value of a fulfilled promise so any other matcher can be chained.
+   * If the promise is rejected the assertion fails.
+   */
+  resolves: AllMatcherDefinitions<Promise<void>, T> &
+    Inverse<AllMatcherDefinitions<Promise<void>, T>>;
+};
+
+/** Matchers available on `expect(actual)` including global and class-scoped matchers. */
+export type ExpectationFor<T = unknown> = AllMatcherDefinitions<void, T> &
+  Inverse<AllMatcherDefinitions<void, T>> &
+  PromiseMatchers<T>;
+
+export type Expect = (<T = unknown>(actual: T) => ExpectationFor<T>) &
   BaseExpect &
   AsymmetricMatchers &
   Inverse<Omit<AsymmetricMatchers, 'any' | 'anything'>>;
@@ -192,19 +210,6 @@ export interface AsymmetricMatchers {
   stringContaining(sample: string): AsymmetricMatcher;
   stringMatching(sample: string | RegExp): AsymmetricMatcher;
 }
-
-type PromiseMatchers<T = unknown> = {
-  /**
-   * Unwraps the reason of a rejected promise so any other matcher can be chained.
-   * If the promise is fulfilled the assertion fails.
-   */
-  rejects: Matchers<Promise<void>, T> & Inverse<Matchers<Promise<void>, T>>;
-  /**
-   * Unwraps the value of a fulfilled promise so any other matcher can be chained.
-   * If the promise is rejected the assertion fails.
-   */
-  resolves: Matchers<Promise<void>, T> & Inverse<Matchers<Promise<void>, T>>;
-};
 
 export interface Matchers<R extends void | Promise<void>, T = unknown> {
   /**
