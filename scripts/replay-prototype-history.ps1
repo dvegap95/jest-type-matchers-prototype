@@ -96,9 +96,9 @@ Commit "docs: document type-based matchers prototype and upstream relationship"
 # 6 — WeakMap registry (minification-safe)
 git checkout $Final -- packages/expect/src/jestMatchersObject.ts
 # restore ClassMatchersRegistry type name in types if needed
-$typesFinal = git show $Final:packages/expect/src/types.ts
+$typesFinal = git show "${Final}:packages/expect/src/types.ts"
 $typesFinal | Set-Content packages/expect/src/types.ts
-$resFinal = git show $Final:packages/expect/src/matcherResolvers.ts
+$resFinal = git show "${Final}:packages/expect/src/matcherResolvers.ts"
 $resFinal | Set-Content packages/expect/src/matcherResolvers.ts
 Commit "refactor(expect): key class matchers by constructor via WeakMap"
 
