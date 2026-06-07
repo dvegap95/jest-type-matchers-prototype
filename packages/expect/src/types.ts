@@ -45,6 +45,19 @@ export type RawMatcherFn<Context extends MatcherContext = MatcherContext> = {
   [INTERNAL_MATCHER_FLAG]?: boolean;
 };
 
+
+export type ClassConstructor<T = any> = new (...args: Array<any>) => T;
+
+export type ClassMatchersRegistryName = {
+  [className: string]: {
+    classConstructor: ClassConstructor;
+    matchers: MatchersObject;
+  };
+};
+
+export type FallbackMatchers = {
+  [name: string]: Array<RawMatcherFn>;
+};
 export type MatchersObject = {
   [name: string]: RawMatcherFn;
 };
@@ -92,7 +105,7 @@ export type ExpectedAssertionsErrors = Array<{
 export interface BaseExpect {
   assertions(numberOfAssertions: number): void;
   addEqualityTesters(testers: Array<Tester>): void;
-  extend(matchers: MatchersObject): void;
+  extend(matchers: MatchersObject, classConstructor?: ClassConstructor): void;
   extractExpectedAssertionsErrors(): ExpectedAssertionsErrors;
   getState(): MatcherState;
   hasAssertions(): void;
@@ -366,3 +379,4 @@ type MockParameters<M> =
   M extends MockInstance<infer F>
     ? FunctionParameters<F>
     : FunctionParameters<M>;
+

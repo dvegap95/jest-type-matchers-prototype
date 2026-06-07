@@ -394,8 +394,7 @@ const makeThrowingMatcher = (
     }
   };
 
-expect.extend = (matchers: MatchersObject) =>
-  setMatchers(matchers, false, expect);
+expect.extend = (matchers, classConstructor) => setMatchers(matchers, false, expect, classConstructor);
 
 expect.addEqualityTesters = customTesters =>
   addCustomEqualityTesters(customTesters);
@@ -467,3 +466,4 @@ expect.setState = setState;
 expect.extractExpectedAssertionsErrors = extractExpectedAssertionsErrors;
 
 export default expect;
+
