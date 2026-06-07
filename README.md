@@ -1,277 +1,334 @@
-<p align="center">
-  <a href="https://www.npmjs.com/package/jest"><img src="https://img.shields.io/npm/v/jest" alt="npm version"></a>
-  <a href="https://github.com/jestjs/jest/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="Jest is released under the MIT license."></a>
-  <a href="https://twitter.com/intent/follow?screen_name=jestjs_"><img src="https://img.shields.io/twitter/follow/jestjs_.svg?style=social&label=Follow%20@jestjs_" alt="Follow on Twitter" /></a>
-</p>
-<p align="center">
-  <a href="https://github.com/jestjs/jest/actions/workflows/nodejs.yml"><img alt="GitHub CI Status" src="https://img.shields.io/github/actions/workflow/status/jestjs/jest/nodejs.yml?label=CI&logo=GitHub"></a>
-  <a href="https://codecov.io/github/jestjs/jest"><img alt="Coverage Status" src="https://img.shields.io/codecov/c/github/jestjs/jest/main.svg?maxAge=43200"></a>
-</p>
-<p align="center">
-  <a href="https://gitpod.io/#https://github.com/jestjs/jest"><img alt="Gitpod ready-to-code" src="https://img.shields.io/badge/Gitpod-ready--to--code-blue?logo=gitpod"></a>
-</p>
+# jest-type-matchers-prototype
 
-<!-- A spacer -->
-<p>&nbsp;</p>
+> **Experimental fork of [Jest](https://github.com/jestjs/jest)** exploring **class-scoped (type-based) custom matchers** — a testing model aligned with object-oriented domain semantics rather than generic structural equality alone.
 
-<p align="center"><img src="website/static/img/jest-readme-headline.png" width="80%"/></p>
+This repository is a **prototype**, not a production fork. It demonstrates how Jest's `expect` layer could natively support matchers registered per class, inherited through the prototype chain, and composed via a first-class `this.baseMatcher` API.
 
-<h2 align="center">🃏 Delightful JavaScript Testing</h2>
+For a **framework-agnostic** alternative (Jest, Vitest, and similar runners), see the companion effort: [`semantic-matchers`](https://github.com/dvegap95/semantic-matchers) *(planned — out of scope for this repo)*.
 
-**👩🏻‍💻 Developer Ready**: A comprehensive JavaScript testing solution. Works out of the box for most JavaScript projects.
+---
 
-**🏃🏽 Instant Feedback**: Fast, interactive watch mode only runs test files related to changed files.
+## Table of contents
 
-**📸 Snapshot Testing**: Capture snapshots of large objects to simplify testing and to analyze how they change over time.
-
-<p align="right"><em>See more on <a href="https://jestjs.io">jestjs.io</a></em></p>
-
-## Table of Contents
-
-- [Getting Started](#getting-started)
-- [Running from command line](#running-from-command-line)
-- [Additional Configuration](#additional-configuration)
-  - [Generate a basic configuration file](#generate-a-basic-configuration-file)
-  - [Using Babel](#using-babel)
-  - [Using webpack](#using-webpack)
-  - [Using Vite](#using-vite)
-  - [Using Parcel](#using-parcel)
-  - [Using Typescript](#using-typescript)
-- [Documentation](#documentation)
-- [Badge](#badge)
-- [Contributing](#contributing)
-  - [Code of Conduct](#code-of-conduct)
-  - [Contributing Guide](#contributing-guide)
-  - [Good First Issues](#good-first-issues)
-- [Credits](#credits)
-  - [Backers](#backers)
-  - [Sponsors](#sponsors)
+- [Why this exists](#why-this-exists)
+- [The problem with one-size-fits-all matchers](#the-problem-with-one-size-fits-all-matchers)
+- [OOP foundations that support type-based matchers](#oop-foundations-that-support-type-based-matchers)
+- [What this prototype adds](#what-this-prototype-adds)
+- [Quick start](#quick-start)
+- [API overview](#api-overview)
+- [Design decisions in this prototype](#design-decisions-in-this-prototype)
+- [Relationship to upstream Jest](#relationship-to-upstream-jest)
+- [Development](#development)
 - [License](#license)
-- [Copyright](#copyright)
 
-## Getting Started
+---
 
-<!-- copied from Getting Started docs, links updated to point to Jest website -->
+## Why this exists
 
-Install Jest using [`yarn`](https://yarnpkg.com/en/package/jest):
+Most application code is written in an **object-oriented** style: entities, value objects, aggregates, services, and policies are modeled as **types with behavior**. Equality, comparison, and validation are not universal — they are **defined by the type**.
 
-```bash
-yarn add --dev jest
-```
+Yet Jest's matcher model is overwhelmingly **value-centric and global**:
 
-Or [`npm`](https://www.npmjs.com/package/jest):
+- `expect.extend({ ... })` registers matchers for **every** value.
+- Overriding a matcher **replaces** the previous implementation with no supported way to delegate.
+- Composing matchers often requires brittle hacks (`require('expect/build/matchers')`, reaching into `globalThis` symbols).
 
-```bash
-npm install --save-dev jest
-```
+That mismatch makes domain-rich tests harder to read and maintain. You end up with helpers like `expectUserToMatchIdentity(user, expected)` instead of `expect(user).toMatchIdentity(expected)` — or worse, assertions that compare **implementation details** (`createdAt`, internal IDs) because generic matchers know nothing about your type's **semantic contract**.
 
-Note: Jest documentation uses `yarn` commands, but `npm` will also work. You can compare `yarn` and `npm` commands in the [yarn docs, here](https://yarnpkg.com/en/docs/migrating-from-npm#toc-cli-commands-comparison).
+This prototype asks: **what if matchers were a first-class concern of the type system under test?**
 
-Let's get started by writing a test for a hypothetical function that adds two numbers. First, create a `sum.js` file:
+---
 
-```javascript
-function sum(a, b) {
-  return a + b;
+## The problem with one-size-fits-all matchers
+
+Consider two `User` instances:
+
+```typescript
+class User {
+  constructor(
+    public readonly id: string,
+    public readonly email: string,
+    public readonly createdAt: Date,
+  ) {}
 }
-module.exports = sum;
 ```
 
-Then, create a file named `sum.test.js`. This will contain our actual test:
+For the **persistence layer**, two users with the same `id` may be considered the **same entity**, even if `createdAt` differs (e.g. rehydrated from cache vs. database).
 
-```javascript
-const sum = require('./sum');
+For a **registration API**, you may care about `email` uniqueness, not `id`.
 
-test('adds 1 + 2 to equal 3', () => {
-  expect(sum(1, 2)).toBe(3);
+For a **UI snapshot**, you may want a **display representation** that omits internal fields entirely.
+
+A single global `toEqual` cannot express these **contextual equality semantics** without either:
+
+1. Comparing every field (including ones the domain ignores), or
+2. Spreading domain logic across test helpers, losing the fluent `expect(...)` readability.
+
+Type-based matchers let each **class** (or layer in the inheritance tree) declare **how it should be asserted**, the same way it declares **how it behaves**.
+
+---
+
+## OOP foundations that support type-based matchers
+
+The idea is not arbitrary sugar — it mirrors established OO concepts:
+
+### 1. Encapsulation
+
+Objects expose **behavior**, not raw data. Matchers attached to a type assert through that type's **public contract** (`toMatchIdentity`, `toHaveValidEmail`) instead of reaching into private fields from tests.
+
+### 2. Polymorphism
+
+Different types need different assertions for the **same syntactic shape**:
+
+```typescript
+expect(canvas).toBeEmpty();   // no drawable children
+expect(array).toBeEmpty();    // length === 0
+expect(email).toBeEmpty();    // whitespace-only / null-safe rules
+```
+
+A global `toBeEmpty` overload is awkward; **class-scoped** matchers let each type own its meaning while sharing syntax.
+
+### 3. Inheritance and substitutability
+
+Subtypes **inherit** matchers from supertypes via the prototype chain — analogous to inherited interface contracts:
+
+```typescript
+class Entity { id: string }
+class User extends Entity { email: string }
+
+expect.extend({ toMatchEntityIdentity(...) }, Entity);
+expect.extend({ toHaveEmail(...) }, User);
+
+expect(new User()).toMatchEntityIdentity(expected); // Entity matcher
+expect(new User()).toHaveEmail('a@b.c');            // User matcher
+```
+
+A `User` **is-an** `Entity` for identity purposes; tests should reflect that structure.
+
+### 4. Semantic equality vs. structural equality
+
+OO systems distinguish:
+
+| Concept | Example |
+|--------|---------|
+| **Identity** | Same database row (`id`) |
+| **Value equality** | Two `Money(10, 'USD')` instances |
+| **Representation** | JSON / DTO / display string |
+
+`toEqual` is structural. Domain code often implements `equals()`, `sameIdentityAs()`, or value-object comparison. **Type matchers** are the test-side expression of those domain rules — e.g. two users equal for the system **despite** different `createdAt` timestamps.
+
+### 5. Open/closed principle for test extensions
+
+Libraries can ship matchers scoped to their types **without polluting global `expect`**:
+
+```typescript
+// @my-org/domain-testing
+expect.extend(domainMatchers, Order);
+expect.extend(domainMatchers, LineItem);
+```
+
+Consumers get readable tests; global matcher namespace stays clean.
+
+### 6. Composition over duplication (`this.baseMatcher`)
+
+When overriding a matcher, delegating to the previous implementation mirrors **super**-style composition:
+
+```typescript
+expect.extend({
+  toBeWithinTolerance(received: number, expected: number) {
+    if (received < 0) return { pass: false, message: () => '...' };
+    return this.baseMatcher!(received, expected);
+  },
 });
 ```
 
-Add the following section to your `package.json`:
+This addresses long-standing community requests ([jest#6243](https://github.com/jestjs/jest/issues/6243), [jest#10329](https://github.com/jestjs/jest/issues/10329)) without private imports.
 
-```json
-{
-  "scripts": {
-    "test": "jest"
+---
+
+## What this prototype adds
+
+Changes are concentrated in `packages/expect`:
+
+| Capability | Description |
+|-----------|-------------|
+| **`expect.extend(matchers, Class?)`** | Optional second argument binds matchers to a constructor |
+| **Prototype-chain resolution** | Instance matchers resolved from `actual.constructor` up the chain |
+| **`this.baseMatcher`** | Encapsulated fallback chain when overriding matchers |
+| **`this.matchers` / `this.rawMatchers`** | Programmatic access inside custom matchers |
+| **`expect.getMatchers(Class?)`** | Typed registry access |
+| **`ClassMatchers` TS augmentation** | Module augmentation for type-safe class matchers |
+| **`WeakMap` registry** | Constructor-keyed storage (minification-safe vs. `class.name`) |
+
+Implementation files:
+
+- `packages/expect/src/matcherResolvers.ts` — hierarchy resolution & proxy schema
+- `packages/expect/src/typeUtils.ts` — TypeScript inference helpers
+- `packages/expect/src/jestMatchersObject.ts` — registry & `setMatchers`
+- `packages/expect/src/index.ts` — proxy-based `expect()` dispatch
+
+Tests: `packages/expect/src/__tests__/classMatchers.test.ts`
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/dvegap95/jest-type-matchers-prototype.git
+cd jest-type-matchers-prototype
+yarn install
+node ./scripts/build.mjs expect jest-cli jest-core jest-config
+yarn jest packages/expect/src/__tests__/classMatchers.test.ts
+```
+
+### Example
+
+```typescript
+class Entity {
+  id = 'entity-1';
+  createdAt = new Date('2020-01-01');
+}
+
+class User extends Entity {
+  email = 'alice@example.com';
+}
+
+declare module 'expect' {
+  interface ClassMatchers<R, T> {
+    toMatchEntityIdentity(expected: Entity): R;
+    toHaveEmail(expected: string): R;
+  }
+}
+
+expect.extend(
+  {
+    toMatchEntityIdentity(received: Entity, expected: Entity) {
+      // Semantic identity: same id, ignore createdAt
+      const pass = received.id === expected.id;
+      return {
+        pass,
+        message: () =>
+          pass
+            ? `expected different identity than ${expected.id}`
+            : `expected identity ${expected.id}, received ${received.id}`,
+      };
+    },
+  },
+  Entity,
+);
+
+expect.extend(
+  {
+    toHaveEmail(received: User, expected: string) {
+      const pass = received.email === expected;
+      return { pass, message: () => `email mismatch` };
+    },
+  },
+  User,
+);
+
+const user = new User();
+user.id = 'user-42';
+user.createdAt = new Date(); // different timestamp — still passes identity
+
+expect(user).toMatchEntityIdentity({ id: 'user-42' } as Entity);
+expect(user).toHaveEmail('alice@example.com');
+```
+
+---
+
+## API overview
+
+### Register class matchers
+
+```typescript
+expect.extend(matchersObject, MyClass);
+```
+
+### Override with composition
+
+```typescript
+expect.extend({ myMatcher(...) { return this.baseMatcher!(...); } });
+```
+
+### Access matchers programmatically
+
+```typescript
+const userMatchers = expect.getMatchers(User);
+```
+
+### TypeScript augmentation
+
+```typescript
+declare module 'expect' {
+  interface ClassMatchers<R, T> {
+    toMatchWidget(expected: Widget): R;
   }
 }
 ```
 
-Finally, run `yarn test` or `npm test` and Jest will print this message:
+`expect(user)` is typed as `ExpectationFor<User>`, merging global matchers with class-scoped matchers registered via `ClassMatchers`.
+
+---
+
+## Design decisions in this prototype
+
+1. **Proxy-based `expect()` with explicit `ExpectPath`** — matchers resolved lazily from `actual.constructor`. Modifier chains (`not`, `resolves`, `rejects`) are tracked as structured path state instead of string parsing.
+
+2. **`WeakMap<Class, Matchers>`** — avoids relying on `Function.name` (minification-safe).
+
+3. **Fallback stack for overrides** — previous global matcher implementations preserved when a new global matcher shares the same name.
+
+4. **Prototype scope only** — this repo intentionally does **not** pursue upstream merge; it exists to validate the model and support the separate [`semantic-matchers`](https://github.com/dvegap95/semantic-matchers) effort.
+
+---
+
+## Relationship to upstream Jest
+
+This is **not** a GitHub-linked fork (`fork: false` on GitHub). It is a **standalone repository** whose history was copied from upstream Jest and then extended locally.
+
+| Remote | URL | Purpose |
+|--------|-----|---------|
+| `origin` | [dvegap95/jest-type-matchers-prototype](https://github.com/dvegap95/jest-type-matchers-prototype) | This prototype |
+| `upstream` | [jestjs/jest](https://github.com/jestjs/jest) | Source project |
+
+**Upstream snapshot:** [`4c3091b`](https://github.com/jestjs/jest/commit/4c3091b4204d703f4ebe343b8ac9d8a28ac4388e) (branch point for prototype commits).
+
+### Syncing with upstream
 
 ```bash
-PASS  ./sum.test.js
-✓ adds 1 + 2 to equal 3 (5ms)
+git fetch upstream
+git merge upstream/main   # or: git rebase upstream/main
+# resolve conflicts in packages/expect if Jest changed expect internals
+node ./scripts/build.mjs expect jest-cli jest-core jest-config
+yarn jest packages/expect/src/__tests__/
 ```
 
-**You just successfully wrote your first test using Jest!**
+### Contributing back
 
-This test used `expect` and `toBe` to test that two values were exactly identical. To learn about the other things that Jest can test, see [Using Matchers](https://jestjs.io/docs/using-matchers).
+You *can* open a cross-repo PR to `jestjs/jest`, but this repo is intentionally a **prototype**. Production intent lives in the companion [`semantic-matchers`](https://github.com/dvegap95/semantic-matchers) library.
 
-## Running from command line
+- **Upstream:** [jestjs/jest](https://github.com/jestjs/jest)
+- **Original Jest README:** [`docs/JEST_UPSTREAM_README.md`](docs/JEST_UPSTREAM_README.md)
+- **Not affiliated** with or endorsed by the Jest team
 
-You can run Jest directly from the CLI (if it's globally available in your `PATH`, e.g. by `yarn global add jest` or `npm install jest --global`) with a variety of useful options.
+---
 
-Here's how to run Jest on files matching `my-test`, using `config.json` as a configuration file and display a native OS notification after the run:
+## Development
 
 ```bash
-jest my-test --notify --config=config.json
+# Build modified packages
+node ./scripts/build.mjs expect
+
+# Run prototype tests
+yarn jest packages/expect/src/__tests__/classMatchers.test.ts
+
+# Run existing expect.extend tests (snapshots updated for proxy dispatch)
+yarn jest packages/expect/src/__tests__/extend.test.ts
 ```
 
-If you'd like to learn more about running `jest` through the command line, take a look at the [Jest CLI Options](https://jestjs.io/docs/cli) page.
-
-## Additional Configuration
-
-### Generate a basic configuration file
-
-Based on your project, Jest will ask you a few questions and will create a basic configuration file with a short description for each option:
-
-```bash
-yarn create jest
-```
-
-### Using Babel
-
-To use [Babel](https://babeljs.io/), install required dependencies via `yarn`:
-
-```bash
-yarn add --dev babel-jest @babel/core @babel/preset-env
-```
-
-Configure Babel to target your current version of Node by creating a `babel.config.js` file in the root of your project:
-
-```javascript
-// babel.config.js
-module.exports = {
-  presets: [['@babel/preset-env', {targets: {node: 'current'}}]],
-};
-```
-
-The ideal configuration for Babel will depend on your project. See [Babel's docs](https://babeljs.io/docs/en/) for more details.
-
-<details>
-  <summary markdown="span"><strong>Making your Babel config jest-aware</strong></summary>
-
-Jest will set `process.env.NODE_ENV` to `'test'` if it's not set to something else. You can use that in your configuration to conditionally setup only the compilation needed for Jest, e.g.
-
-```javascript
-// babel.config.js
-module.exports = api => {
-  const isTest = api.env('test');
-  // You can use isTest to determine what presets and plugins to use.
-
-  return {
-    // ...
-  };
-};
-```
-
-> Note: `babel-jest` is automatically installed when installing Jest and will automatically transform files if a babel configuration exists in your project. To avoid this behavior, you can explicitly reset the `transform` configuration option:
-
-```javascript
-// jest.config.js
-module.exports = {
-  transform: {},
-};
-```
-
-</details>
-
-<!-- Note that the Babel 6 section in the Getting Started was removed -->
-
-### Using webpack
-
-Jest can be used in projects that use [webpack](https://webpack.js.org/) to manage assets, styles, and compilation. webpack does offer some unique challenges over other tools. Refer to the [webpack guide](https://jestjs.io/docs/webpack) to get started.
-
-### Using Vite
-
-Jest can be used in projects that use [vite](https://vitejs.dev/) to serves source code over native ESM to provide some frontend tooling, vite is an opinionated tool and does offer some out-of-the box workflows. Jest is not fully supported by vite due to how the [plugin system](https://github.com/vitejs/vite/issues/1955#issuecomment-776009094) from vite works, but there is some working examples for first-class jest integration using the `vite-jest`, since this is not fully supported, you might as well read the [limitation of the `vite-jest`](https://github.com/sodatea/vite-jest/tree/main/packages/vite-jest#limitations-and-differences-with-commonjs-tests). Refer to the [vite guide](https://vitejs.dev/guide/) to get started.
-
-### Using Parcel
-
-Jest can be used in projects that use [parcel-bundler](https://parceljs.org/) to manage assets, styles, and compilation similar to webpack. Parcel requires zero configuration. Refer to the official [docs](https://parceljs.org/docs/) to get started.
-
-### Using TypeScript
-
-Jest supports TypeScript, via Babel. First, make sure you followed the instructions on [using Babel](#using-babel) above. Next, install the `@babel/preset-typescript` via `yarn`:
-
-```bash
-yarn add --dev @babel/preset-typescript
-```
-
-Then add `@babel/preset-typescript` to the list of presets in your `babel.config.js`.
-
-```diff
-// babel.config.js
-module.exports = {
-  presets: [
-    ['@babel/preset-env', {targets: {node: 'current'}}],
-+    '@babel/preset-typescript',
-  ],
-};
-```
-
-However, there are some [caveats](https://babeljs.io/docs/en/babel-plugin-transform-typescript#caveats) to using TypeScript with Babel. Because TypeScript support in Babel is purely transpilation, Jest will not type-check your tests as they are run. If you want that, you can use [ts-jest](https://github.com/kulshekhar/ts-jest) instead, or just run the TypeScript compiler [tsc](https://www.typescriptlang.org/docs/handbook/compiler-options.html) separately (or as part of your build process).
-
-<!-- end copied -->
-
-## Documentation
-
-Learn more about using [Jest on the official site!](https://jestjs.io)
-
-- [Getting Started](https://jestjs.io/docs/getting-started)
-- [Guides](https://jestjs.io/docs/snapshot-testing)
-- [API Reference](https://jestjs.io/docs/api)
-- [Configuring Jest](https://jestjs.io/docs/configuration)
-
-## Badge
-
-Show the world you're using _Jest_ `→` [![tested with jest](https://img.shields.io/badge/tested_with-jest-99424f.svg)](https://github.com/jestjs/jest) [![jest tested](https://img.shields.io/badge/Jest-tested-eee.svg?logo=jest&labelColor=99424f)](https://github.com/jestjs/jest) [![jest](https://jestjs.io/img/jest-badge.svg)](https://github.com/jestjs/jest)
-
-<!-- prettier-ignore -->
-```md
-[![tested with jest](https://img.shields.io/badge/tested_with-jest-99424f.svg?logo=jest)](https://github.com/jestjs/jest)
-[![jest tested](https://img.shields.io/badge/Jest-tested-eee.svg?logo=jest&labelColor=99424f)](https://github.com/jestjs/jest)
-[![jest](https://jestjs.io/img/jest-badge.svg)](https://github.com/jestjs/jest)
-```
-
-## Contributing
-
-Development of Jest happens in the open on GitHub, and we are grateful to the community for contributing bugfixes and improvements. Read below to learn how you can take part in improving Jest.
-
-### [Code of Conduct](https://code.facebook.com/codeofconduct)
-
-Facebook has adopted a Code of Conduct that we expect project participants to adhere to. Please read [the full text](https://code.facebook.com/codeofconduct) so that you can understand what actions will and will not be tolerated.
-
-### [Contributing Guide](CONTRIBUTING.md)
-
-Read our [contributing guide](CONTRIBUTING.md) to learn about our development process, how to propose bugfixes and improvements, and how to build and test your changes to Jest.
-
-### [Good First Issues](https://github.com/jestjs/jest/labels/good%20first%20issue)
-
-To help you get your feet wet and get you familiar with our contribution process, we have a list of [good first issues](https://github.com/jestjs/jest/labels/good%20first%20issue) that contain bugs which have a relatively limited scope. This is a great place to get started.
-
-## Credits
-
-This project exists thanks to all the people who [contribute](CONTRIBUTING.md).
-
-<a href="https://github.com/jestjs/jest/graphs/contributors"><img src="https://opencollective.com/jest/contributors.svg?width=890&button=false" /></a>
-
-### [Backers](https://opencollective.com/jest#backer)
-
-Thank you to all our backers! 🙏
-
-<a href="https://opencollective.com/jest#backers" target="_blank"><img src="https://opencollective.com/jest/backers.svg?width=890"></a>
-
-### [Sponsors](https://opencollective.com/jest#sponsor)
-
-Support this project by becoming a sponsor. Your logo will show up here with a link to your website.
-
-<a href="https://opencollective.com/jest/sponsor/0/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/0/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/1/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/1/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/2/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/2/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/3/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/3/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/4/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/4/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/5/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/5/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/6/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/6/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/7/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/7/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/8/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/8/avatar.svg"></a> <a href="https://opencollective.com/jest/sponsor/9/website" target="_blank"><img src="https://opencollective.com/jest/sponsor/9/avatar.svg"></a>
+---
 
 ## License
 
-Jest is [MIT licensed](./LICENSE).
-
-## Copyright
-
-Copyright Contributors to the Jest project.
+MIT — same as upstream Jest. See [LICENSE](LICENSE).
