@@ -17,6 +17,7 @@ import type {JestExpect} from './types';
 
 export type {
   AsymmetricMatchers,
+  ClassMatchers,
   Matchers,
   MatcherContext,
   MatcherFunction,

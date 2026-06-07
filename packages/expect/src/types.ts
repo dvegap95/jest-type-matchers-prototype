@@ -15,6 +15,12 @@ import type {
 import type * as jestMatcherUtils from 'jest-matcher-utils';
 import type {MockInstance} from 'jest-mock';
 import type {INTERNAL_MATCHER_FLAG} from './jestMatchersObject';
+import type {
+  AllMatcherDefinitions,
+  AllMatcherFunctions,
+  AllMatcherKeys,
+  BaseMatcherForClass,
+} from './typeUtils';
 
 export type SyncExpectationResult = {
   pass: boolean;
@@ -38,29 +44,54 @@ export type MatcherFunctionWithContext<
 export type MatcherFunction<Expected extends Array<unknown> = []> =
   MatcherFunctionWithContext<MatcherContext, Expected>;
 
-// TODO should be replaced with `MatcherFunctionWithContext`
-export type RawMatcherFn<Context extends MatcherContext = MatcherContext> = {
-  (this: Context, actual: any, ...expected: Array<any>): ExpectationResult;
+export type RawMatcherFn<
+  Context extends MatcherContext = MatcherContext,
+  Actual = any,
+  Expected extends Array<any> = Array<any>,
+> = {
+  (this: Context, actual: Actual, ...expected: Expected): ExpectationResult;
   /** @internal */
   [INTERNAL_MATCHER_FLAG]?: boolean;
 };
 
-
 export type ClassConstructor<T = any> = new (...args: Array<any>) => T;
 
-export type ClassMatchersRegistryName = {
-  [className: string]: {
-    classConstructor: ClassConstructor;
-    matchers: MatchersObject;
-  };
+export type OptionalInstanceType<T extends ClassConstructor | undefined> =
+  T extends ClassConstructor<infer U> ? U : undefined;
+
+export type AllMatchersObject<T = any> = {
+  [name in AllMatcherKeys]: RawMatcherFn<
+    MatcherContext<T, name>,
+    Parameters<AllMatcherFunctions<T>[name]>[0],
+    Parameters<AllMatcherFunctions<T>[name]> extends [any, ...infer Rest]
+      ? [...Rest, void?]
+      : [void?]
+  >;
 };
 
+export type MatchersObject<T = any> = Partial<AllMatchersObject<T>>;
+
+export type ClassMatchersRegistry = WeakMap<ClassConstructor, MatchersObject>;
+
 export type FallbackMatchers = {
-  [name: string]: Array<RawMatcherFn>;
+  [name in keyof MatchersObject]?: Array<RawMatcherFn>;
 };
-export type MatchersObject = {
-  [name: string]: RawMatcherFn;
-};
+
+type BaseMatcherWithContext<T, N extends AllMatcherKeys> =
+  BaseMatcherForClass<T, N> extends never
+    ? never
+    : BaseMatcherForClass<T, N> extends (
+          actual: infer A,
+          ...args: infer P
+        ) => any
+      ? RawMatcherFn<
+          MatcherContext<T, N> & {
+            baseMatcher?: any;
+          },
+          A,
+          P
+        >
+      : never;
 
 export type ThrowingMatcherFn = (actual: any) => void;
 export type PromiseMatcherFn = (actual: any) => Promise<void>;
@@ -92,7 +123,24 @@ export interface MatcherState {
   testPath?: string;
 }
 
-export type MatcherContext = MatcherUtils & Readonly<MatcherState>;
+export interface MatcherExtendedUtils<
+  T = any,
+  N extends AllMatcherKeys | 'unspecified' = 'unspecified',
+> {
+  baseMatcher?: N extends AllMatcherKeys
+    ? BaseMatcherWithContext<T, N>
+    : (...args: Array<any>) => any;
+  matchers: AllMatchersObject<T>;
+  parentMatcherIndex?: number;
+  rawMatchers: AllMatchersObject<T>;
+}
+
+export type MatcherContext<
+  T = any,
+  N extends AllMatcherKeys | 'unspecified' = 'unspecified',
+> = MatcherUtils &
+  MatcherExtendedUtils<T, N> &
+  Readonly<MatcherState>;
 
 export type {AsymmetricMatcher};
 
@@ -105,8 +153,16 @@ export type ExpectedAssertionsErrors = Array<{
 export interface BaseExpect {
   assertions(numberOfAssertions: number): void;
   addEqualityTesters(testers: Array<Tester>): void;
-  extend(matchers: MatchersObject, classConstructor?: ClassConstructor): void;
+  extend<T extends ClassConstructor | undefined>(
+    matchers: MatchersObject<
+      T extends ClassConstructor ? InstanceType<T> : any
+    >,
+    classConstructor?: T,
+  ): void;
   extractExpectedAssertionsErrors(): ExpectedAssertionsErrors;
+  getMatchers<T extends ClassConstructor = any>(
+    classConstructor?: T,
+  ): AllMatchersObject<InstanceType<T>>;
   getState(): MatcherState;
   hasAssertions(): void;
   setState(state: Partial<MatcherState>): void;
@@ -380,3 +436,11 @@ type MockParameters<M> =
     ? FunctionParameters<F>
     : FunctionParameters<M>;
 
+export interface ClassMatchers<
+  R extends void | Promise<void> = void,
+  T = unknown,
+> {
+  _unusedT(expected: T): R;
+}
+
+export type {AllMatcherDefinitions, AllMatcherFunctions, AllMatcherKeys};
