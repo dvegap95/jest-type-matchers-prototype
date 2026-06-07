@@ -11,7 +11,7 @@ import {getType} from '@jest/get-type';
 import {AsymmetricMatcher} from './asymmetricMatchers';
 import type {
   ClassConstructor,
-  ClassMatchersRegistryNameName,
+  ClassMatchersRegistry,
   Expect,
   FallbackMatchers,
   MatcherState,
@@ -28,7 +28,7 @@ const JEST_MATCHERS_OBJECT = Symbol.for('$$jest-matchers-object');
 export const INTERNAL_MATCHER_FLAG = Symbol.for('$$jest-internal-matcher');
 
 type JestMatchersGlobal = {
-  classMatchers: ClassMatchersRegistryNameName;
+  classMatchers: ClassMatchersRegistry;
   customEqualityTesters: Array<Tester>;
   fallBackMatchers: FallbackMatchers;
   matchers: MatchersObject;
@@ -45,7 +45,7 @@ if (!Object.prototype.hasOwnProperty.call(globalThis, JEST_MATCHERS_OBJECT)) {
   };
   Object.defineProperty(globalThis, JEST_MATCHERS_OBJECT, {
     value: {
-      classMatchers: Object.create(null) as ClassMatchersRegistryNameName,
+      classMatchers: new WeakMap<ClassConstructor, MatchersObject>(),
       customEqualityTesters: [],
       fallBackMatchers: {},
       matchers: Object.create(null),
@@ -72,22 +72,17 @@ export const getMatchers = (): MatchersObject =>
 export const getFallbackMatchers = (): FallbackMatchers =>
   getJestMatchersObject().fallBackMatchers || {};
 
-export const getClassMatchers = (): ClassMatchersRegistryNameName =>
+export const getClassMatchers = (): ClassMatchersRegistry =>
   getJestMatchersObject().classMatchers;
 
 const addClassMatchers = (
   classConstructor: ClassConstructor,
   matchers: MatchersObject,
 ): void => {
-    const className = classConstructor.name;
   const registry = getClassMatchers();
-  if (!registry[className]) {
-    registry[className] = {
-      classConstructor,
-      matchers: Object.create(null),
-    };
-  }
-  Object.assign(registry[className].matchers, matchers);
+  const existing = registry.get(classConstructor) ?? Object.create(null);
+  Object.assign(existing, matchers);
+  registry.set(classConstructor, existing);
 };
 
 export const setMatchers = (
@@ -184,7 +179,7 @@ export const resetMatchers = ({
   matchers,
   classMatchers,
 }: {
-  classMatchers: ClassMatchersRegistryNameName;
+  classMatchers: ClassMatchersRegistry;
   matchers: MatchersObject;
 }): void => {
   const jestMatchersObject = getJestMatchersObject();
@@ -207,4 +202,3 @@ export const addCustomEqualityTesters = (newTesters: Array<Tester>): void => {
 
   getJestMatchersObject().customEqualityTesters.push(...newTesters);
 };
-
