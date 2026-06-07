@@ -13,50 +13,58 @@ import {
 } from './jestMatchersObject';
 import type {AllMatchersObject, ClassConstructor, RawMatcherFn} from './types';
 
-export type ProxySchemaResolver = (
-  target: object,
-  prop: string,
-  propChain: string,
-) => unknown;
+export type ExpectPromise = 'resolves' | 'rejects';
 
-export type ProxySchema = {
-  [key: string]: ProxySchema | ProxySchemaResolver;
-} & {
-  default?: ProxySchemaResolver;
+export type ExpectPath = {
+  negated: boolean;
+  promise: ExpectPromise | null;
 };
 
-function isResolver(value: unknown): value is ProxySchemaResolver {
-  return typeof value === 'function';
+export const EMPTY_EXPECT_PATH: ExpectPath = {
+  negated: false,
+  promise: null,
+};
+
+export type ExpectPathSegment = ExpectPromise | 'not';
+
+const EXPECT_PATH_SEGMENTS = new Set<string>(['not', 'resolves', 'rejects']);
+
+export function appendExpectPath(
+  path: ExpectPath,
+  segment: ExpectPathSegment,
+): ExpectPath {
+  if (segment === 'not') {
+    return {...path, negated: !path.negated};
+  }
+
+  return {...path, promise: segment};
 }
 
-export function createProxyFromSchema(
-  schema: ProxySchema,
-  target: object = {},
-  base = '',
+export type MatcherResolver = (path: ExpectPath, name: string) => unknown;
+
+export function createExpectationProxy(
+  resolveMatcher: MatcherResolver,
+  path: ExpectPath = EMPTY_EXPECT_PATH,
 ): unknown {
-  return new Proxy(target, {
-    get(_target, prop) {
-      if (typeof prop === 'symbol') {
-        return undefined;
-      }
-
-      if (prop in schema) {
-        const value = schema[prop];
-        if (isResolver(value)) {
-          return createProxyFromSchema({default: value}, target, `${base}.${prop}`);
+  return new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (typeof prop === 'symbol') {
+          return undefined;
         }
-        if (typeof value === 'object') {
-          return createProxyFromSchema(value, target, `${base}.${prop}`);
+
+        if (EXPECT_PATH_SEGMENTS.has(prop)) {
+          return createExpectationProxy(
+            resolveMatcher,
+            appendExpectPath(path, prop as ExpectPathSegment),
+          );
         }
-      }
 
-      if (schema.default) {
-        return schema.default(target, prop, base);
-      }
-
-      return undefined;
+        return resolveMatcher(path, prop);
+      },
     },
-  });
+  );
 }
 
 export function resolveActiveMatcher(
@@ -91,9 +99,9 @@ export function* resolveMatcherHierarchyForClass(
   const allClassMatchers = getClassMatchers();
 
   while (currentClass && currentClass !== Function.prototype) {
-        const entry = allClassMatchers[currentClass.name];
-    if (entry?.matchers[name]) {
-      yield entry.matchers[name]!;
+    const classMatchers = allClassMatchers.get(currentClass);
+    if (classMatchers?.[name]) {
+      yield classMatchers[name]!;
     }
     currentClass = Object.getPrototypeOf(currentClass) as ClassConstructor;
   }
@@ -145,4 +153,3 @@ export const resolveEncapsulatedFallbackMatcherForClass = (
     return baseMatcher.call(context, ...args);
   };
 };
-
