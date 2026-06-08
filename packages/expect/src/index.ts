@@ -37,13 +37,12 @@ import {
   setState,
 } from './jestMatchersObject';
 import {
-  type ProxySchema,
-  type ProxySchemaResolver,
-  createProxyFromSchema,
+  createExpectationProxy,
   resolveActiveMatcherForClass,
   resolveAllMatchersForClass,
   resolveEncapsulatedFallbackMatcherForClass,
 } from './matcherResolvers';
+import type {ExpectPath} from './matcherResolvers';
 import matchers from './matchers';
 import spyMatchers from './spyMatchers';
 import toThrowMatchers, {
@@ -83,6 +82,7 @@ export type {
   MatchersObject,
   SyncExpectationResult,
 } from './types';
+export type {ExpectPath, ExpectPathSegment, ExpectPromise} from './matcherResolvers';
 
 export class JestAssertionError extends Error {
   matcherResult?: Omit<SyncExpectationResult, 'message'> & {message: string};
@@ -120,40 +120,52 @@ export const expect: Expect = (actual: any, ...rest: Array<any>) => {
 
   const err = new JestAssertionError();
 
-  const matcherHandler: ProxySchemaResolver = (_, name, basePropChain) => {
+  const matcherHandler = (path: ExpectPath, name: string) => {
+    if (path.promise === 'resolves') {
+      return makeResolveMatcher(name, path.negated, actual, err);
+    }
+
+    if (path.promise === 'rejects') {
+      return makeRejectMatcher(name, path.negated, actual, err);
+    }
+
     const matcher = resolveActiveMatcherForClass(name, actual?.constructor);
     if (!matcher) {
       throw new Error(`Matcher ${name} not found`);
     }
-    const promiseMatcher = getPromiseMatcher(name, matcher) || matcher;
-    const isNot = basePropChain.endsWith('not');
-    if (basePropChain.includes('resolves')) {
-      return makeResolveMatcher(name, promiseMatcher, isNot, actual, err);
-    }
-    if (basePropChain.includes('rejects')) {
-      return makeRejectMatcher(name, promiseMatcher, isNot, actual, err);
-    }
-    return makeThrowingMatcher(matcher, isNot, '', actual, undefined, name);
+
+    return makeThrowingMatcher(
+      matcher,
+      path.negated,
+      '',
+      actual,
+      undefined,
+      name,
+    );
   };
 
-  const expectation: ProxySchema = {
-    default: matcherHandler,
-    not: matcherHandler,
-    rejects: {default: matcherHandler, not: matcherHandler},
-    resolves: {default: matcherHandler, not: matcherHandler},
-  };
-
-  return createProxyFromSchema(expectation);
+  return createExpectationProxy(matcherHandler) as ReturnType<Expect>;
 };
 
 const getMessage = (message?: () => string) =>
   (message && message()) ||
   matcherUtils.RECEIVED_COLOR('No message was specified for this matcher.');
 
+const resolveMatcherByName = (
+  matcherName: string,
+  classConstructor?: ClassConstructor,
+): RawMatcherFn => {
+  const matcher = resolveActiveMatcherForClass(matcherName, classConstructor);
+  if (!matcher) {
+    throw new Error(`Matcher ${matcherName} not found`);
+  }
+
+  return getPromiseMatcher(matcherName, matcher) || matcher;
+};
+
 const makeResolveMatcher =
   (
     matcherName: string,
-    matcher: RawMatcherFn,
     isNot: boolean,
     actual: Promise<any> | (() => Promise<any>),
     outerErr: JestAssertionError,
@@ -188,7 +200,7 @@ const makeResolveMatcher =
     return actualWrapper.then(
       result =>
         makeThrowingMatcher(
-          matcher,
+          resolveMatcherByName(matcherName, result?.constructor),
           isNot,
           'resolves',
           result,
@@ -213,7 +225,6 @@ const makeResolveMatcher =
 const makeRejectMatcher =
   (
     matcherName: string,
-    matcher: RawMatcherFn,
     isNot: boolean,
     actual: Promise<any> | (() => Promise<any>),
     outerErr: JestAssertionError,
@@ -260,7 +271,7 @@ const makeRejectMatcher =
       },
       error =>
         makeThrowingMatcher(
-          matcher,
+          resolveMatcherByName(matcherName, error?.constructor),
           isNot,
           'rejects',
           error,

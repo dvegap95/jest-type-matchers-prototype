@@ -99,12 +99,10 @@ export type BaseMatcherWithContext<T, N extends AllMatcherKeys> =
         >
       : never;
 
-export type ClassMatchersObject = {
-  [name: string]: {
-    matchers: MatchersObject;
-    classConstructor: ClassConstructor;
-  };
-};
+export type ClassMatchersRegistry = WeakMap<
+  ClassConstructor,
+  MatchersObject
+>;
 
 export type FallbackMatchers = {
   [name in keyof MatchersObject]: Array<RawMatcherFn>;

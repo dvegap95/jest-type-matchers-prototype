@@ -1,65 +1,70 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ */
+
 import {
   getClassMatchers,
   getFallbackMatchers,
   getMatchers,
 } from './jestMatchersObject';
-import type {
-  AllMatchersObject,
-  ClassConstructor,
-  FallbackMatchers,
-  MatcherContext,
-  MatchersObject,
-  RawMatcherFn,
-} from './types';
+import type {AllMatchersObject, ClassConstructor, RawMatcherFn} from './types';
 
-export type ProxySchemaResolver = (
-  target: object,
-  prop: string,
-  propChain: string,
-) => void;
-export type ProxySchema = {[key: string]: ProxySchema | ProxySchemaResolver} & {
-  default?: ProxySchemaResolver;
+export type ExpectPromise = 'resolves' | 'rejects';
+
+export type ExpectPath = {
+  negated: boolean;
+  promise: ExpectPromise | null;
 };
 
-function isResolver(
-  value: ProxySchema | ProxySchemaResolver,
-): value is ProxySchemaResolver {
-  return typeof value === 'function';
+export const EMPTY_EXPECT_PATH: ExpectPath = {
+  negated: false,
+  promise: null,
+};
+
+export type ExpectPathSegment = ExpectPromise | 'not';
+
+const EXPECT_PATH_SEGMENTS = new Set<string>(['not', 'resolves', 'rejects']);
+
+export function appendExpectPath(
+  path: ExpectPath,
+  segment: ExpectPathSegment,
+): ExpectPath {
+  if (segment === 'not') {
+    return {...path, negated: !path.negated};
+  }
+
+  return {...path, promise: segment};
 }
 
-export function createProxyFromSchema(
-  schema: ProxySchema,
-  target: object = {},
-  base = '',
-): any {
-  return new Proxy(target, {
-    get(target, prop: string) {
-      if (prop in schema) {
-        const value = schema[prop];
-        if (isResolver(value)) {
-          // If it's a function, call it as a resolver
-          return createProxyFromSchema(
-            {default: value} as ProxySchema,
-            target,
-            `${base}.${prop}`,
-          );
-        } else if (typeof value === 'object') {
-          // If it's an object, create a nested proxy
-          return createProxyFromSchema(
-            value as ProxySchema,
-            target,
-            `${base}.${prop}`,
+export type MatcherResolver = (path: ExpectPath, name: string) => unknown;
+
+export function createExpectationProxy(
+  resolveMatcher: MatcherResolver,
+  path: ExpectPath = EMPTY_EXPECT_PATH,
+): unknown {
+  return new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (typeof prop === 'symbol') {
+          return undefined;
+        }
+
+        if (EXPECT_PATH_SEGMENTS.has(prop)) {
+          return createExpectationProxy(
+            resolveMatcher,
+            appendExpectPath(path, prop as ExpectPathSegment),
           );
         }
-      }
-      // Always fall back to the default resolver if it exists
-      if (schema.default) {
-        return schema.default!(target, prop, `${base}`);
-      }
-      // If no default resolver is provided, return a no-op function
-      return undefined;
+
+        return resolveMatcher(path, prop);
+      },
     },
-  });
+  );
 }
 
 export function resolveActiveMatcher(
@@ -73,42 +78,43 @@ export const resolveAllMatchersForClass = <
   T extends ClassConstructor | undefined,
 >(
   classConstructor?: T,
-): AllMatchersObject<T extends ClassConstructor ? InstanceType<T> : any> => {
-  return new Proxy(
+): AllMatchersObject<T extends ClassConstructor ? InstanceType<T> : any> =>
+  new Proxy(
     {},
     {
-      get(_, prop: string) {
+      get(_, prop) {
+        if (typeof prop === 'symbol') {
+          return undefined;
+        }
         return resolveActiveMatcherForClass(prop, classConstructor);
       },
     },
   ) as AllMatchersObject<T extends ClassConstructor ? InstanceType<T> : any>;
-};
 
 export function* resolveMatcherHierarchyForClass(
   name: string,
   classConstructor?: ClassConstructor,
 ): Generator<RawMatcherFn, void, unknown> {
-  const fallbackMatchersArray =
-    getFallbackMatchers()[name as keyof FallbackMatchers];
-  const firstMatcher = getMatchers()[name as keyof MatchersObject];
+  const fallbackMatchersArray = getFallbackMatchers()[name];
+  const firstMatcher = getMatchers()[name];
   let currentClass = classConstructor;
   const allClassMatchers = getClassMatchers();
+
   while (currentClass && currentClass !== Function.prototype) {
-    const classMatchers = allClassMatchers[currentClass.name];
-    if (classMatchers) {
-      const classMatcher = classMatchers.matchers[name as keyof MatchersObject];
-      if (classMatcher) {
-        yield classMatcher as RawMatcherFn;
-      }
+    const classMatchers = allClassMatchers.get(currentClass);
+    if (classMatchers?.[name]) {
+      yield classMatchers[name]!;
     }
-    currentClass = Object.getPrototypeOf(currentClass);
+    currentClass = Object.getPrototypeOf(currentClass) as ClassConstructor;
   }
+
   if (firstMatcher) {
-    yield firstMatcher as RawMatcherFn;
+    yield firstMatcher;
   }
+
   if (fallbackMatchersArray) {
     for (const matcher of fallbackMatchersArray) {
-      yield matcher as RawMatcherFn;
+      yield matcher;
     }
   }
 }
@@ -118,7 +124,7 @@ export const resolveActiveMatcherForClass = (
   classConstructor?: ClassConstructor,
 ): RawMatcherFn | undefined => {
   const matchers = resolveMatcherHierarchyForClass(name, classConstructor);
-  return matchers.next().value || undefined;
+  return matchers.next().value;
 };
 
 export const resolveEncapsulatedFallbackMatcherForClass = (
@@ -133,10 +139,8 @@ export const resolveEncapsulatedFallbackMatcherForClass = (
   if (!baseMatcher) {
     return undefined;
   }
-  return function (
-    this: MatcherContext & {parentMatcherIndex: number},
-    ...args: Parameters<RawMatcherFn>
-  ): ReturnType<RawMatcherFn> {
+
+  return function (...args) {
     const index = this.parentMatcherIndex
       ? this.parentMatcherIndex + 1
       : parentMatcherIndex;
@@ -150,6 +154,6 @@ export const resolveEncapsulatedFallbackMatcherForClass = (
       ),
       parentMatcherIndex: index,
     };
-    return baseMatcher?.call(context, ...args);
-  } as RawMatcherFn;
+    return baseMatcher.call(context, ...args);
+  };
 };

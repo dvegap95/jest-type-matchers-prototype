@@ -138,7 +138,7 @@ describe('class matchers', () => {
 
   afterEach(() => {
     resetMatchers({
-      classMatchers: {},
+      classMatchers: new WeakMap(),
       matchers: defaultMatchers,
     });
   });
@@ -415,6 +415,29 @@ describe('class matchers', () => {
       expect(jestExpect.getMatchers(A).toHaveNum).toBeDefined();
       expect(jestExpect.getMatchers(A).toBeTruthy).toBeDefined();
       expect(jestExpect.getMatchers(A).toBe).toBeDefined();
+    });
+  });
+
+  describe('async class matchers', () => {
+    beforeEach(() => {
+      jestExpect.extend(matchersA, A);
+      jestExpect.extend(matchersB, B);
+    });
+
+    it('resolves class matchers on fulfilled promises', async () => {
+      const b = new B(42);
+      await jestExpect(Promise.resolve(b)).resolves.toHaveNum(42);
+      jestExpect(matchersA.toHaveNum).toHaveBeenCalledWith(b, 42);
+    });
+
+    it('negates class matchers on fulfilled promises', async () => {
+      const b = new B(99);
+      await jestExpect(Promise.resolve(b)).resolves.not.toHaveNum(42);
+    });
+
+    it('resolves class matchers on rejected promises', async () => {
+      const b = new B(7);
+      await jestExpect(Promise.reject(b)).rejects.toHaveNum(7);
     });
   });
 });
