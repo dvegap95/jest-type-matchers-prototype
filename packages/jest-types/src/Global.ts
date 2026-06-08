@@ -25,7 +25,6 @@ export type GeneratorReturningTestFn = (
   this: TestContext,
 ) => TestReturnValueGenerator;
 
-// eslint-disable-next-line @typescript-eslint/ban-types
 export type NameLike = number | Function;
 
 export type TestName = string;
@@ -177,7 +176,6 @@ export interface GlobalAdditions extends TestFrameworkGlobals {
 }
 
 export interface Global
-  extends GlobalAdditions,
-    Omit<typeof globalThis, keyof GlobalAdditions> {
+  extends GlobalAdditions, Omit<typeof globalThis, keyof GlobalAdditions> {
   [extras: PropertyKey]: unknown;
 }

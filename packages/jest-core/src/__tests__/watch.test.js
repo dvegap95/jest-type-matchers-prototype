@@ -8,7 +8,6 @@
 
 import chalk from 'chalk';
 import {TestPathPatterns} from '@jest/pattern';
-// eslint-disable-next-line import/order
 import {JestHook, KEYS, TestWatcher} from 'jest-watcher';
 
 const runJestMock = jest.fn();
@@ -635,7 +634,7 @@ describe('Watch mode flows', () => {
   });
 
   it.each`
-    ok       | option
+    ok     | option
     ${'✔︎'} | ${'bail'}
     ${'✖︎'} | ${'changedFilesWithAncestor'}
     ${'✔︎'} | ${'changedSince'}

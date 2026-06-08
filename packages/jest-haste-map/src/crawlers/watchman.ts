@@ -5,8 +5,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import * as path from 'path';
-import watchman = require('fb-watchman');
+import * as path from 'node:path';
+import * as watchman from 'fb-watchman';
 import H from '../constants';
 import * as fastPath from '../lib/fast_path';
 import normalizePathSep from '../lib/normalizePathSep';
@@ -125,6 +125,7 @@ export async function watchmanCrawl(options: CrawlerOptions): Promise<{
 
   const cmd = <T>(...args: Array<any>): Promise<T> =>
     new Promise((resolve, reject) =>
+      // @ts-expect-error: client is typed strictly, but incomplete
       client.command(args, (error, result) =>
         error ? reject(watchmanError(error)) : resolve(result),
       ),

@@ -8,7 +8,6 @@
 
 import chalk from 'chalk';
 import {TestPathPatterns} from '@jest/pattern';
-// eslint-disable-next-line import/order
 import {KEYS} from 'jest-watcher';
 
 const runJestMock = jest.fn();
@@ -24,9 +23,6 @@ jest.mock(
 );
 
 jest.doMock('chalk', () => new chalk.Instance({level: 0}));
-
-jest.doMock('strip-ansi');
-require('strip-ansi').mockImplementation(str => str);
 
 jest.doMock(
   '../runJest',

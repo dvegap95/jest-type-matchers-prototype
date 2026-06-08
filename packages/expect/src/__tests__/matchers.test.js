@@ -143,6 +143,13 @@ describe('.resolves', () => {
     ).resolves.toThrow();
   });
 
+  it('should resolve async function to toBe', async () => {
+    async function fn() {
+      return 'Test';
+    }
+    await jestExpect(fn).resolves.toBe('Test');
+  });
+
   for (const value of ['a', [1], () => {}, {a: 1}]) {
     it(`fails non-promise value ${stringify(value)} synchronously`, () => {
       let error;
@@ -1007,6 +1014,20 @@ describe('.toEqual()', () => {
       value: 5,
     });
     expect(actual).toEqual({x: 3});
+  });
+
+  test('objectContaining sample can be used multiple times', () => {
+    // This mimics what happens when there are multiple calls to a function:
+    //   expect(mockFn).toHaveBeenCalledWith(expect.objectContaining(...))
+    const expected = expect.objectContaining({b: 7});
+    expect({a: 1, b: 2}).not.toEqual(expected);
+    expect({a: 3, b: 7}).toEqual(expected);
+  });
+
+  test('inverse objectContaining sample can be used multiple times', () => {
+    const expected = expect.not.objectContaining({b: 7});
+    expect({a: 1, b: 2}).toEqual(expected);
+    expect({a: 3, b: 7}).not.toEqual(expected);
   });
 
   describe('cyclic object equality', () => {
@@ -2192,6 +2213,30 @@ describe('toMatchObject()', () => {
         [primitiveInsteadOfRef, transitiveCircularObjA1],
       ]);
     });
+
+    describe('getter circular references', () => {
+      test('handles self-referential getter without infinite recursion', () => {
+        class TestClass {
+          constructor(value) {
+            this.value = value;
+          }
+
+          get selfRef() {
+            return new TestClass(this.value.toLowerCase());
+          }
+        }
+
+        const abc = new TestClass('abc');
+        const def = new TestClass('def');
+
+        jestExpect(abc).toMatchObject(abc);
+        jestExpect(abc).not.toMatchObject(def);
+
+        expect(() =>
+          jestExpect(abc).toMatchObject(def),
+        ).toThrowErrorMatchingSnapshot();
+      });
+    });
   });
 
   testNotToMatchSnapshots([
@@ -2343,5 +2388,15 @@ describe('toMatchObject()', () => {
       example: 10,
       [sym]: true,
     });
+  });
+
+  test('does not throw on exotic iterables (e.g. TypedArray iterator on plain object)', () => {
+    const badIterable = {
+      [Symbol.iterator]: Uint8Array.prototype[Symbol.iterator],
+    };
+    expect(() =>
+      jestExpect([badIterable]).toMatchObject([badIterable]),
+    ).not.toThrow();
+    jestExpect([badIterable]).toMatchObject([badIterable]);
   });
 });

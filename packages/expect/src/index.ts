@@ -16,7 +16,9 @@ import {
   anything,
   arrayContaining,
   arrayNotContaining,
+  arrayOf,
   closeTo,
+  notArrayOf,
   notCloseTo,
   objectContaining,
   objectNotContaining,
@@ -70,6 +72,7 @@ export type {
   BaseExpect,
   Expect,
   ExpectationResult,
+  Inverse,
   MatcherContext,
   MatcherFunction,
   MatcherFunctionWithContext,
@@ -152,7 +155,7 @@ const makeResolveMatcher =
     matcherName: string,
     matcher: RawMatcherFn,
     isNot: boolean,
-    actual: Promise<any>,
+    actual: Promise<any> | (() => Promise<any>),
     outerErr: JestAssertionError,
   ): PromiseMatcherFn =>
   (...args) => {
@@ -161,11 +164,16 @@ const makeResolveMatcher =
       promise: 'resolves',
     };
 
-    if (!isPromise(actual)) {
+    const actualWrapper: Promise<any> =
+      typeof actual === 'function' ? actual() : actual;
+
+    if (!isPromise(actualWrapper)) {
       throw new JestAssertionError(
         matcherUtils.matcherErrorMessage(
           matcherUtils.matcherHint(matcherName, undefined, '', options),
-          `${matcherUtils.RECEIVED_COLOR('received')} value must be a promise`,
+          `${matcherUtils.RECEIVED_COLOR(
+            'received',
+          )} value must be a promise or a function returning a promise`,
           matcherUtils.printWithType(
             'Received',
             actual,
@@ -177,7 +185,7 @@ const makeResolveMatcher =
 
     const innerErr = new JestAssertionError();
 
-    return actual.then(
+    return actualWrapper.then(
       result =>
         makeThrowingMatcher(
           matcher,
@@ -408,6 +416,7 @@ expect.any = any;
 
 expect.not = {
   arrayContaining: arrayNotContaining,
+  arrayOf: notArrayOf,
   closeTo: notCloseTo,
   objectContaining: objectNotContaining,
   stringContaining: stringNotContaining,
@@ -415,6 +424,7 @@ expect.not = {
 };
 
 expect.arrayContaining = arrayContaining;
+expect.arrayOf = arrayOf;
 expect.closeTo = closeTo;
 expect.objectContaining = objectContaining;
 expect.stringContaining = stringContaining;

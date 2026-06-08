@@ -5,10 +5,12 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import chalk = require('chalk');
+import chalk from 'chalk';
 import {GITHUB_ACTIONS} from 'ci-info';
-import exit = require('exit-x');
+import exit from 'exit-x';
+import stableStringify from 'fast-json-stable-stringify';
 import {
+  AgentReporter,
   CoverageReporter,
   DefaultReporter,
   GitHubActionsReporter,
@@ -41,7 +43,30 @@ import {
 import {ErrorWithStack, invariant, requireOrImportModule} from 'jest-util';
 import type {TestWatcher} from 'jest-watcher';
 import ReporterDispatcher from './ReporterDispatcher';
+import runGlobalHook from './runGlobalHook';
 import {shouldRunInBand} from './testSchedulerHelper';
+
+// Env vars that indicate the process is running inside an AI coding agent.
+// Based on the detection logic from the std-env package.
+const AGENT_ENV_VARS = [
+  'AI_AGENT',
+  'AUGMENT_AGENT',
+  'CLAUDE_CODE',
+  'CLAUDECODE',
+  'CODEX_SANDBOX',
+  'CODEX_THREAD_ID',
+  'CURSOR_AGENT',
+  'GEMINI_CLI',
+  'GOOSE_PROVIDER',
+  'OPENCODE',
+  'REPL_ID',
+];
+
+function detectAgent(): boolean {
+  return AGENT_ENV_VARS.some(
+    key => key in process.env && process.env[key] !== '',
+  );
+}
 
 export type ReporterConstructor = new (
   globalConfig: Config.GlobalConfig,
@@ -52,6 +77,7 @@ export type ReporterConstructor = new (
 type TestRunnerConstructor = new (
   globalConfig: Config.GlobalConfig,
   testRunnerContext: TestRunnerContext,
+  options?: Record<string, unknown>,
 ) => JestTestRunner;
 
 export type TestSchedulerContext = ReporterContext & TestRunnerContext;
@@ -60,11 +86,7 @@ export async function createTestScheduler(
   globalConfig: Config.GlobalConfig,
   context: TestSchedulerContext,
 ): Promise<TestScheduler> {
-  const scheduler = new TestScheduler(globalConfig, context);
-
-  await scheduler._setupReporters();
-
-  return scheduler;
+  return new TestScheduler(globalConfig, context);
 }
 
 class TestScheduler {
@@ -93,6 +115,8 @@ class TestScheduler {
     tests: Array<Test>,
     watcher: TestWatcher,
   ): Promise<AggregatedResult> {
+    await this._setupReporters(tests);
+
     const onTestFileStart = this._dispatcher.onTestFileStart.bind(
       this._dispatcher,
     );
@@ -150,7 +174,12 @@ class TestScheduler {
         testResult,
         aggregatedResults,
       );
-      return this._bailIfNeeded(testContexts, aggregatedResults, watcher);
+      return this._bailIfNeeded(
+        testContexts,
+        aggregatedResults,
+        watcher,
+        tests,
+      );
     };
 
     const onFailure = async (test: Test, error: SerializableError) => {
@@ -216,16 +245,21 @@ class TestScheduler {
       await Promise.all(
         [...testContexts].map(async context => {
           const {config} = context;
-          if (!testRunners[config.runner]) {
+          const runnerKey = `${config.runner}\0${stableRunnerOptionsKey(config.runnerOptions)}`;
+          if (!testRunners[runnerKey]) {
             const transformer = await createScriptTransformer(config);
             const Runner: TestRunnerConstructor =
               await transformer.requireAndTranspileModule(config.runner);
-            const runner = new Runner(this._globalConfig, {
-              changedFiles: this._context.changedFiles,
-              sourcesRelatedToTestsInChangedFiles:
-                this._context.sourcesRelatedToTestsInChangedFiles,
-            });
-            testRunners[config.runner] = runner;
+            const runner = new Runner(
+              this._globalConfig,
+              {
+                changedFiles: this._context.changedFiles,
+                sourcesRelatedToTestsInChangedFiles:
+                  this._context.sourcesRelatedToTestsInChangedFiles,
+              },
+              config.runnerOptions,
+            );
+            testRunners[runnerKey] = runner;
             contextsByTestRunner.set(runner, context);
           }
         }),
@@ -325,41 +359,55 @@ class TestScheduler {
   ): Record<string, Array<Test>> | null {
     if (Object.keys(testRunners).length > 1) {
       return tests.reduce((testRuns, test) => {
-        const runner = test.context.config.runner;
-        if (!testRuns[runner]) {
-          testRuns[runner] = [];
+        const {config} = test.context;
+        const runnerKey = `${config.runner}\0${stableRunnerOptionsKey(config.runnerOptions)}`;
+        if (!testRuns[runnerKey]) {
+          testRuns[runnerKey] = [];
         }
-        testRuns[runner].push(test);
+        testRuns[runnerKey].push(test);
         return testRuns;
       }, Object.create(null));
     } else if (tests.length > 0 && tests[0] != null) {
       // If there is only one runner, don't partition the tests.
+      const {config} = tests[0].context;
+      const runnerKey = `${config.runner}\0${stableRunnerOptionsKey(config.runnerOptions)}`;
       return Object.assign(Object.create(null), {
-        [tests[0].context.config.runner]: tests,
+        [runnerKey]: tests,
       });
     } else {
       return null;
     }
   }
 
-  async _setupReporters() {
-    const {collectCoverage: coverage, notify, verbose} = this._globalConfig;
-    const reporters = this._globalConfig.reporters || [['default', {}]];
+  async _setupReporters(tests: Array<Test>) {
+    const {collectCoverage: coverage, notify} = this._globalConfig;
+    const verbose =
+      this._globalConfig.verbose || tests.some(t => t.context.config.verbose);
+    const reporters = this._globalConfig.reporters || [
+      [detectAgent() ? 'agent' : 'default', {}],
+    ];
     let summaryOptions: SummaryReporterOptions | null = null;
 
     for (const [reporter, options] of reporters) {
       switch (reporter) {
+        case 'agent':
+          summaryOptions = options;
+          this.addReporter(new AgentReporter(this._globalConfig));
+          break;
         case 'default':
           summaryOptions = options;
-          verbose
-            ? this.addReporter(new VerboseReporter(this._globalConfig))
-            : this.addReporter(new DefaultReporter(this._globalConfig));
+          this.addReporter(
+            verbose
+              ? new VerboseReporter(this._globalConfig)
+              : new DefaultReporter(this._globalConfig),
+          );
           break;
         case 'github-actions':
-          GITHUB_ACTIONS &&
+          if (GITHUB_ACTIONS) {
             this.addReporter(
               new GitHubActionsReporter(this._globalConfig, options),
             );
+          }
           break;
         case 'summary':
           summaryOptions = options;
@@ -387,8 +435,8 @@ class TestScheduler {
     options: Record<string, unknown>,
   ) {
     try {
-      const Reporter: ReporterConstructor =
-        await requireOrImportModule(reporter);
+      const Reporter =
+        await requireOrImportModule<ReporterConstructor>(reporter);
 
       this.addReporter(
         new Reporter(this._globalConfig, options, this._context),
@@ -405,6 +453,7 @@ class TestScheduler {
     testContexts: Set<TestContext>,
     aggregatedResults: AggregatedResult,
     watcher: TestWatcher,
+    allTests: Array<Test>,
   ): Promise<void> {
     if (
       this._globalConfig.bail !== 0 &&
@@ -418,8 +467,17 @@ class TestScheduler {
       try {
         await this._dispatcher.onRunComplete(testContexts, aggregatedResults);
       } finally {
-        const exitCode = this._globalConfig.testFailureExitCode;
-        exit(exitCode);
+        // Perform global teardown if client configures `bail`
+        if (allTests.length > 0) {
+          performance.mark('jest/globalTeardown:start');
+          await runGlobalHook({
+            allTests,
+            globalConfig: this._globalConfig,
+            moduleName: 'globalTeardown',
+          });
+          performance.mark('jest/globalTeardown:end');
+          exit(this._globalConfig.testFailureExitCode);
+        }
       }
     }
   }
@@ -466,3 +524,10 @@ const buildExecError = (err: unknown): SerializableError => {
   }
   return strToError(JSON.stringify(err));
 };
+
+function stableRunnerOptionsKey(
+  options: Record<string, unknown> | undefined,
+): string {
+  if (options == null || Object.keys(options).length === 0) return '{}';
+  return stableStringify(options);
+}

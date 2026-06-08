@@ -5,16 +5,16 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import {createHash} from 'crypto';
-import * as path from 'path';
+import {createHash} from 'node:crypto';
+import * as path from 'node:path';
 import {transformSync as babelTransform} from '@babel/core';
 // @ts-expect-error: should just be `require.resolve`, but the tests mess that up
 import babelPluginIstanbul from 'babel-plugin-istanbul';
 import {fromSource as sourcemapFromSource} from 'convert-source-map';
-import stableStringify = require('fast-json-stable-stringify');
+import stableStringify from 'fast-json-stable-stringify';
 import * as fs from 'graceful-fs';
 import {addHook} from 'pirates';
-import slash = require('slash');
+import slash from 'slash';
 import {sync as writeFileAtomic} from 'write-file-atomic';
 import type {Config} from '@jest/types';
 import HasteMap from 'jest-haste-map';
@@ -426,7 +426,7 @@ class ScriptTransformer {
     // That means that the transform has a custom instrumentation
     // logic and will handle it based on `config.collectCoverage` option
     const transformWillInstrument =
-      shouldCallTransform && transformer && transformer.canInstrument;
+      shouldCallTransform && transformer?.canInstrument;
 
     // Apply instrumentation to the code if necessary, keeping the instrumented code and new map
     let map = transformed.map;
@@ -843,23 +843,26 @@ class ScriptTransformer {
 
     return this._config.transform.length > 0 && !isIgnored;
   }
+
+  canTransformSync(filename: string): boolean {
+    if (!this.shouldTransform(filename)) {
+      return true;
+    }
+    const transformerEntry = this._getTransformer(filename);
+    if (transformerEntry == null) {
+      return true;
+    }
+    return typeof transformerEntry.transformer.process === 'function';
+  }
 }
 
-// TODO: do we need to define the generics twice?
-export async function createTranspilingRequire(
-  config: Config.ProjectConfig,
-): Promise<
-  <TModuleType = unknown>(
-    resolverPath: string,
-    applyInteropRequireDefault?: boolean,
-  ) => Promise<TModuleType>
-> {
+export async function createTranspilingRequire(config: Config.ProjectConfig) {
   const transformer = await createScriptTransformer(config);
 
   return async function requireAndTranspileModule<TModuleType = unknown>(
     resolverPath: string,
     applyInteropRequireDefault = false,
-  ) {
+  ): Promise<TModuleType> {
     const transpiledModule =
       await transformer.requireAndTranspileModule<TModuleType>(
         resolverPath,
@@ -939,7 +942,7 @@ const writeCacheFile = (cachePath: string, fileData: string) => {
     if (!(error instanceof Error)) {
       throw error;
     }
-    if (cacheWriteErrorSafeToIgnore(error, cachePath)) {
+    if (cacheWriteErrorSafeToIgnore(error)) {
       return;
     }
 
@@ -954,14 +957,11 @@ const writeCacheFile = (cachePath: string, fileData: string) => {
  * processes attempt to rename to the same target file at the same time.
  * If the target file exists we can be reasonably sure another process has
  * legitimately won a cache write race and ignore the error.
+ * If the target does not exist we do not know if it is because it is still
+ * being written by another process or is being overwritten by another process.
  */
-const cacheWriteErrorSafeToIgnore = (
-  e: NodeJS.ErrnoException,
-  cachePath: string,
-) =>
-  process.platform === 'win32' &&
-  e.code === 'EPERM' &&
-  fs.existsSync(cachePath);
+const cacheWriteErrorSafeToIgnore = (e: NodeJS.ErrnoException) =>
+  process.platform === 'win32' && e.code === 'EPERM';
 
 const readCacheFile = (cachePath: string): string | null => {
   if (!fs.existsSync(cachePath)) {

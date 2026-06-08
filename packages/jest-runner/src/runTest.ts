@@ -7,9 +7,9 @@
  */
 
 import {runInContext} from 'node:vm';
-import chalk = require('chalk');
+import chalk from 'chalk';
 import * as fs from 'graceful-fs';
-import sourcemapSupport = require('source-map-support');
+import * as sourcemapSupport from 'source-map-support';
 import {
   BufferedConsole,
   CustomConsole,
@@ -135,9 +135,9 @@ async function runTestInternal(
 
   let testConsole;
 
-  if (globalConfig.silent) {
+  if (projectConfig.silent ?? globalConfig.silent) {
     testConsole = new NullConsole(consoleOut, consoleOut, consoleFormatter);
-  } else if (globalConfig.verbose) {
+  } else if (projectConfig.verbose ?? globalConfig.verbose) {
     testConsole = new CustomConsole(consoleOut, consoleOut, consoleFormatter);
   } else {
     testConsole = new BufferedConsole();
@@ -184,7 +184,7 @@ async function runTestInternal(
     ? new LeakDetector(environment)
     : null;
 
-  setGlobal(environment.global, 'console', testConsole);
+  setGlobal(environment.global, 'console', testConsole, 'retain');
 
   const runtime = new Runtime(
     projectConfig,
@@ -197,6 +197,7 @@ async function runTestInternal(
       collectCoverage: globalConfig.collectCoverage,
       collectCoverageFrom: globalConfig.collectCoverageFrom,
       coverageProvider: globalConfig.coverageProvider,
+      globalRootDir: globalConfig.rootDir,
       sourcesRelatedToTestsInChangedFiles:
         context.sourcesRelatedToTestsInChangedFiles,
     },
@@ -217,8 +218,11 @@ async function runTestInternal(
       );
       sourcemapSupport.resetRetrieveHandlers();
 
-      await environment.teardown();
-      isTornDown = true;
+      try {
+        await environment.teardown();
+      } finally {
+        isTornDown = true;
+      }
     }
   };
 
@@ -324,6 +328,7 @@ async function runTestInternal(
       // Access all stacks before uninstalling sourcemaps
       let e = error;
       while (typeof e === 'object' && e !== null && 'stack' in e) {
+        // eslint-disable-next-line @typescript-eslint/no-unused-expressions
         e.stack;
         e = e?.cause;
       }

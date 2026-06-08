@@ -5,7 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import type * as ProcessModule from 'process';
+import type * as ProcessModule from 'node:process';
 import type * as Global from './Global';
 
 type Process = typeof ProcessModule;
@@ -156,9 +156,19 @@ export type AsyncEvent =
       // test failure is defined by presence of errors in `test.errors`,
       // `test_done` indicates that the test and all its hooks were run,
       // and nothing else will change it's state in the future. (except third
-      // party extentions/plugins)
+      // party extensions/plugins)
       name: 'test_done';
       test: TestEntry;
+    }
+  | {
+      name: 'concurrent_tests_start';
+      tests: Array<TestEntry>;
+      describeBlock: DescribeBlock;
+    }
+  | {
+      name: 'concurrent_tests_end';
+      tests: Array<TestEntry>;
+      describeBlock: DescribeBlock;
     }
   | {
       name: 'run_describe_start';
@@ -263,7 +273,9 @@ export type DescribeBlock = {
   tests: Array<TestEntry>;
 };
 
-export type TestError = Exception | [Exception | undefined, Exception]; // the error from the test, as well as a backup error for async
+export type TestError =
+  | Exception
+  | [Exception | undefined, Exception | undefined]; // the error from the test, as well as a backup error for async
 
 export type TestEntry = {
   type: 'test';

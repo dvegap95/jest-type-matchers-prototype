@@ -133,7 +133,7 @@ Jest is not supported by Vite due to incompatibilities with the Vite [plugin sys
 
 There are examples for Jest integration with Vite in the [vite-jest](https://github.com/sodatea/vite-jest) library. However, this library is not compatible with versions of Vite later than 2.4.2.
 
-One alternative is [Vitest](https://vitest.dev/) which has an API compatible Jest.
+One alternative is [Vitest](https://vitest.dev/) which has an API that is compatible with Jest.
 
 ### Using Parcel
 
@@ -220,17 +220,24 @@ Jest can be used with ESLint without any further configuration as long as you im
 
 If you'd like to avoid these imports, you can configure your [ESLint environment](https://eslint.org/docs/latest/use/configure/language-options#specifying-environments) to support these globals by adding the `jest` environment:
 
-```json
-{
-  "overrides": [
-    {
-      "files": ["tests/**/*"],
-      "env": {
-        "jest": true
-      }
-    }
-  ]
-}
+```js
+import {defineConfig} from 'eslint/config';
+import globals from 'globals';
+
+export default defineConfig([
+  {
+    files: ['**/*.js'],
+    languageOptions: {
+      globals: {
+        ...globals.jest,
+      },
+    },
+    rules: {
+      'no-unused-vars': 'warn',
+      'no-undef': 'warn',
+    },
+  },
+]);
 ```
 
 Or use [`eslint-plugin-jest`](https://github.com/jest-community/eslint-plugin-jest), which has a similar effect:

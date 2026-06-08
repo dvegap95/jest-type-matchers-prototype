@@ -5,13 +5,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-/* eslint-disable local/ban-types-eventually */
-
-import * as asyncHooks from 'async_hooks';
-import {promisify} from 'util';
-import * as v8 from 'v8';
-import * as vm from 'vm';
-import stripAnsi = require('strip-ansi');
+import * as asyncHooks from 'node:async_hooks';
+import {promisify, stripVTControlCharacters as stripAnsi} from 'node:util';
+import * as v8 from 'node:v8';
+import * as vm from 'node:vm';
 import type {Config} from '@jest/types';
 import {formatExecError} from 'jest-message-util';
 import {ErrorWithStack} from 'jest-util';
@@ -77,6 +74,7 @@ export default function collectHandles(): HandleCollectionResult {
       asyncId,
       type,
       triggerAsyncId,
+      // eslint-disable-next-line @typescript-eslint/no-empty-object-type
       resource: {} | NodeJS.Timeout,
     ) {
       // Skip resources that should not generally prevent the process from

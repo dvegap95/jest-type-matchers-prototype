@@ -958,6 +958,52 @@ describe('not.arrayContaining', () => {
 });
 ```
 
+### `expect.arrayOf(value)`
+
+`expect.arrayOf(value)` matches a received array whose elements match the provided value. This is useful for asserting that every item in an array satisfies a particular condition or type.
+
+**Example:**
+
+```js
+test('all elements in array are strings', () => {
+  expect(['apple', 'banana', 'cherry']).toEqual(
+    expect.arrayOf(expect.any(String)),
+  );
+});
+```
+
+This matcher is particularly useful for validating arrays containing complex structures:
+
+```js
+test('array of objects with specific properties', () => {
+  expect([
+    {id: 1, name: 'Alice'},
+    {id: 2, name: 'Bob'},
+  ]).toEqual(
+    expect.arrayOf(
+      expect.objectContaining({
+        id: expect.any(Number),
+        name: expect.any(String),
+      }),
+    ),
+  );
+});
+```
+
+### `expect.not.arrayOf(value)`
+
+`expect.not.arrayOf(value)` matches a received array where not all elements match the provided matcher.
+
+**Example:**
+
+```js
+test('not all elements in array are strings', () => {
+  expect(['apple', 123, 'cherry']).toEqual(
+    expect.not.arrayOf(expect.any(String)),
+  );
+});
+```
+
 ### `expect.closeTo(number, numDigits?)`
 
 `expect.closeTo(number, numDigits?)` is useful when comparing floating point numbers in object properties or array item. If you need to compare a number, please use `.toBeCloseTo` instead.
@@ -1861,9 +1907,113 @@ it('transitions as expected', () => {
 });
 ```
 
+## Matcher State
+
+### `expect.getState()`
+
+Returns the current state of the `expect` module. This is useful for accessing test metadata inside `beforeEach`, `afterEach`, custom matchers, or any code that runs during a test.
+
+The state object includes the following commonly used properties (among others). Note that these fields may be `undefined` when called outside an active test:
+
+#### `currentTestName`
+
+The full name of the currently running test, including all parent `describe` block names separated by a space. For example:
+
+```js title="myTest.test.js"
+describe('my suite', () => {
+  describe('nested', () => {
+    beforeEach(() => {
+      const {currentTestName} = expect.getState();
+      console.log(currentTestName); // 'my suite nested my test'
+    });
+
+    test('my test', () => {
+      const {currentTestName} = expect.getState();
+      console.log(currentTestName); // 'my suite nested my test'
+    });
+  });
+});
+```
+
+```ts title="myTest.test.ts"
+describe('my suite', () => {
+  describe('nested', () => {
+    beforeEach(() => {
+      const {currentTestName} = expect.getState();
+      console.log(currentTestName); // 'my suite nested my test'
+    });
+
+    test('my test', () => {
+      const {currentTestName} = expect.getState();
+      console.log(currentTestName); // 'my suite nested my test'
+    });
+  });
+});
+```
+
+This is particularly useful for:
+
+- Naming screenshots in visual regression testing
+- Loading test-specific fixtures
+- Logging and debugging
+
+#### `testPath`
+
+The absolute path to the test file being executed.
+
+```js title="myTest.test.js"
+beforeEach(() => {
+  const {testPath} = expect.getState();
+  console.log(testPath); // '/path/to/project/myTest.test.js'
+});
+```
+
+```ts title="myTest.test.ts"
+beforeEach(() => {
+  const {testPath} = expect.getState();
+  console.log(testPath); // '/path/to/project/myTest.test.ts'
+});
+```
+
+#### `expand`
+
+A boolean indicating whether Jest was invoked with the `--expand` flag. This is the same value available as `this.expand` inside custom matchers.
+
+### `expect.setState(state)`
+
+Merges the provided object into the current matcher state. This is primarily used internally and inside custom matchers.
+
+```js title="myTest.test.js"
+expect.setState({key: 'value'});
+const {key} = expect.getState();
+console.log(key); // 'value'
+```
+
+```ts title="custom.d.ts"
+// To use custom properties with setState in TypeScript,
+// augment the MatcherState interface:
+declare module 'expect' {
+  interface MatcherState {
+    key?: string;
+  }
+}
+```
+
+```ts title="myTest.test.ts"
+expect.setState({key: 'value'});
+const {key} = expect.getState();
+console.log(key); // 'value'
+```
+
+:::caution
+
+Only set custom properties. Overwriting built-in state properties (such as `currentTestName`) may cause unexpected behavior.
+
+:::
+
 ### Accessing matchers implementation
 
-You can access all the matchers implemented for a given class by calling `expect.getMatchers(Class?)`, this will return a proxy that will resolve to all the matchers implemented for the given class, if no class is provided, it will return a proxy that will resolve to all the matchers implemented.
+You can access all the matchers implemented for a given class by calling `expect.getMatchers(Class?)`. This returns a proxy that resolves matchers for the given class. If no class is provided, it resolves global matchers only.
 
 ## Serializable properties
 
