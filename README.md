@@ -18,6 +18,8 @@
 
 <h2 align="center">🃏 Delightful JavaScript Testing</h2>
 
+> **Prototype fork:** class-scoped matchers on branch `feat/class-based-matchers`. See [docs/PROTOTYPE.md](docs/PROTOTYPE.md).
+
 **👩🏻‍💻 Developer Ready**: A comprehensive JavaScript testing solution. Works out of the box for most JavaScript projects.
 
 **🏃🏽 Instant Feedback**: Fast, interactive watch mode only runs test files related to changed files.
